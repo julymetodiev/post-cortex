@@ -8,6 +8,7 @@ use crate::capabilities::transfer::tests::Backend;
 use crate::capabilities::transfer::tests::{export, import, of, preview_of};
 use crate::capabilities::transfer::*;
 use chrono::Utc;
+use post_cortex_core::archive::{ConflictKind, ConflictResolution};
 use post_cortex_core::core::card::{Card, CardScope};
 use post_cortex_core::session::active_session::ActiveSession;
 use post_cortex_ports::storage::{CardStore, CardWrite, VectorStore};
@@ -93,7 +94,11 @@ pub async fn diverged_cards_keep_the_target_unless_asked(target: &impl Backend) 
     };
     for options in [&skip, &newer] {
         let preview = preview_of(&of(target), &older, options).await.unwrap();
-        let conflict = preview.conflicts.iter().find(|c| c.kind == "card").unwrap();
+        let conflict = preview
+            .conflicts
+            .iter()
+            .find(|c| c.kind == ConflictKind::Card)
+            .unwrap();
         assert_eq!(conflict.resolution, ConflictResolution::Keep);
         let heads = conflict.card.as_ref().unwrap();
         assert_eq!(heads.target.updated_at, here.updated_at);
@@ -119,7 +124,7 @@ pub async fn diverged_cards_keep_the_target_unless_asked(target: &impl Backend) 
         preview
             .conflicts
             .iter()
-            .any(|c| c.kind == "card" && c.resolution == ConflictResolution::Update)
+            .any(|c| c.kind == ConflictKind::Card && c.resolution == ConflictResolution::Update)
     );
     let result = import(&of(target), later.clone(), &newer).await.unwrap();
     assert_eq!(result.cards_imported, 1);
@@ -137,7 +142,7 @@ pub async fn diverged_cards_keep_the_target_unless_asked(target: &impl Backend) 
     );
     // The same latest text now: a re-import is quiet.
     let quiet = preview_of(&of(target), &later, &newer).await.unwrap();
-    assert!(quiet.conflicts.iter().all(|c| c.kind != "card"));
+    assert!(quiet.conflicts.iter().all(|c| c.kind != ConflictKind::Card));
 
     // --overwrite replaces the history, even with an older archive.
     let overwrite = ImportOptions {

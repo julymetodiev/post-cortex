@@ -107,7 +107,7 @@ mod tests {
     #[ignore = "needs DISCORD_BOT_TOKEN and the network"]
     async fn live_the_gateway_makes_a_session_for_the_bot() {
         let token = std::env::var("DISCORD_BOT_TOKEN").unwrap();
-        let rest = HttpRest::new(API_URL, &token).unwrap();
+        let rest = HttpRest::new(API_URL, &token, "1.2.3").unwrap();
         let me = rest.me().await.unwrap();
         assert!(me.bot, "the token is a bot's");
         let url = rest.gateway().await.unwrap();

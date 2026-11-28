@@ -8,7 +8,7 @@ use post_cortex_proto::channel::channel_server::Channel;
 use post_cortex_proto::channel::{SendRequest, SendResponse};
 use tonic::{Request, Response, Status};
 
-use crate::module::{Shared, running};
+use crate::module::Shared;
 
 /// The service's handlers.
 pub struct Handlers {
@@ -19,7 +19,7 @@ pub struct Handlers {
 #[tonic::async_trait]
 impl Channel for Handlers {
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         let message_id = running
             .service()

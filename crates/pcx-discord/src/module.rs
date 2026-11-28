@@ -9,11 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleHost, ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
+    ModuleHost, ModuleKind, Visibility,
 };
 use post_cortex_proto::channel::channel_server::ChannelServer;
 use post_cortex_proto::discord::discord_server::DiscordServer;
@@ -98,17 +97,13 @@ impl Running {
 
 /// The running module, shared by the module and its services; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Arc<Running>>>>;
+pub type Shared = pcx_module_api::Slot<Arc<Running>>;
 
-/// The running module of `shared`.
-///
-/// # Errors
-/// `Unavailable` before it starts.
-pub fn running(shared: &Shared) -> Result<Arc<Running>, ModuleError> {
-    shared
-        .lock()
-        .clone()
-        .ok_or_else(|| ModuleError::new(ModuleErrorKind::Unavailable, "discord has not started"))
+impl pcx_module_api::Stop for Running {
+    /// End what it started: its tasks end with its token.
+    fn stop(&self) {
+        self.stop.cancel();
+    }
 }
 
 /// The `discord` module.
@@ -120,30 +115,47 @@ pub struct DiscordModule {
 /// Its RPCs: the channel's `Send` no tool (an RPC's path names one tool,
 /// and Telegram's is `channel_send`; docs/host.md), its own each a tool.
 fn rpcs() -> Vec<Rpc> {
-    [
-        (CHANNEL, "Send", ""),
-        (SERVICE, "Post", "discord_post"),
-        (SERVICE, "Reply", "discord_reply"),
-        (SERVICE, "GiveRole", "discord_give_role"),
-        (SERVICE, "TagPost", "discord_tag_post"),
-        (SERVICE, "Timeout", "discord_timeout"),
-        (SERVICE, "LockThread", "discord_lock_thread"),
-        (SERVICE, "Ban", "discord_ban"),
-    ]
-    .map(|(service, method, tool)| Rpc {
-        method: format!("/{service}/{method}"),
-        tool: tool.to_string(),
-        visibility: Vec::new(),
-        effect: Effect::External.into(),
-    })
-    .into_iter()
-    .chain([Rpc {
-        method: format!("/{SERVICE}/Status"),
-        tool: "discord_status".to_string(),
-        visibility: Vec::new(),
-        effect: Effect::Read.into(),
-    }])
-    .collect()
+    let mut rpcs = vec![pcx_module_api::rpc(
+        CHANNEL,
+        "Send",
+        "",
+        Visibility::Both,
+        Effect::External,
+    )];
+    rpcs.extend(pcx_module_api::rpcs(
+        SERVICE,
+        &[
+            ("Post", "discord_post", Visibility::Both, Effect::External),
+            ("Reply", "discord_reply", Visibility::Both, Effect::External),
+            (
+                "GiveRole",
+                "discord_give_role",
+                Visibility::Both,
+                Effect::External,
+            ),
+            (
+                "TagPost",
+                "discord_tag_post",
+                Visibility::Both,
+                Effect::External,
+            ),
+            (
+                "Timeout",
+                "discord_timeout",
+                Visibility::Both,
+                Effect::External,
+            ),
+            (
+                "LockThread",
+                "discord_lock_thread",
+                Visibility::Both,
+                Effect::External,
+            ),
+            ("Ban", "discord_ban", Visibility::Both, Effect::External),
+            ("Status", "discord_status", Visibility::Both, Effect::Read),
+        ],
+    ));
+    rpcs
 }
 
 /// The events it emits (docs/modules/discord.md, what it hears).
@@ -179,13 +191,14 @@ impl DiscordModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Discord: messages to a server's channels, what its people write as events for workflows, posts, replies, roles, forum tags and moderation.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Channel.into(),
                 capabilities: vec![Capability::Network.into()],
@@ -197,14 +210,8 @@ impl DiscordModule {
                 workflow_templates: crate::templates::templates(),
                 ..Manifest::default()
             },
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for DiscordModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -252,7 +259,7 @@ impl Module for DiscordModule {
     /// a server).
     async fn start(&self, ctx: HostContext) -> Result<(), ModuleError> {
         let config = service::checked(ctx.config()?)?;
-        let rest = HttpRest::new(API_URL, &config.bot_token)?;
+        let rest = HttpRest::new(API_URL, &config.bot_token, &self.manifest.version)?;
         let stop = CancellationToken::new();
         let running = Arc::new(Running {
             events: HostEvents::new(Arc::clone(&ctx.host), &config.workspace_id, stop.clone()),
@@ -264,16 +271,14 @@ impl Module for DiscordModule {
             stop,
         });
         listen(Arc::clone(&running));
-        if let Some(old) = self.running.lock().replace(running) {
-            old.stop.cancel();
-        }
+        self.running.start(running);
         Ok(())
     }
 
     /// Its `pcx.channel.v1.Channel` and `pcx.discord.v1.Discord` services.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(
             tonic::service::Routes::new(ChannelServer::new(handlers.clone()))
@@ -281,21 +286,8 @@ impl Module for DiscordModule {
         ))
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("discord serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(running) = self.running.lock().take() {
-            running.stop.cancel();
-        }
+        self.running.stop();
         Ok(())
     }
 }

@@ -197,13 +197,18 @@ async fn golden_archive() -> Vec<u8> {
         ..ExportOptions::default()
     };
     let ports = crate::capabilities::transfer::tests::ports_over(stores, storage, 3);
-    let mut plan =
-        crate::capabilities::transfer::export::plan(&ports, &ExportScope::Workspace(wid), options)
-            .await
-            .unwrap();
+    let mut plan = crate::capabilities::transfer::export::plan(
+        &ports,
+        &ExportScope::Workspace(wid),
+        options,
+        crate::capabilities::transfer::tests::RELEASE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
     plan.header.metadata.exported_at = at(100);
     let out = crate::capabilities::transfer::tests::Shared::default();
-    let size = plan.write(Box::new(out.clone())).await.unwrap();
+    let size = plan.write(Box::new(out.clone()), &|_| {}).await.unwrap();
     let bytes = out.bytes();
     assert_eq!(size.written_bytes, bytes.len() as u64);
     bytes

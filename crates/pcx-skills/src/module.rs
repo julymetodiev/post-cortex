@@ -7,16 +7,14 @@
 //! library's workspace (its configuration's `workspace_id`).
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_documents::SharedDocuments;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleKind, Outcome, Prompt, PromptContent, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
+    ModuleKind, Prompt, PromptContent, Scope,
 };
 use post_cortex_proto::skills::SkillsConfig;
 use post_cortex_proto::skills::skills_server::SkillsServer;
@@ -93,19 +91,13 @@ impl Running {
 
 /// The running module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Running>>>;
+pub type Shared = pcx_module_api::Slot<Running>;
 
-/// The running module of `shared`.
-///
-/// # Errors
-/// `FailedPrecondition` before it starts.
-pub fn running(shared: &Shared) -> Result<Running, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::FailedPrecondition,
-            "skills has not started",
-        )
-    })
+impl pcx_module_api::Stop for Running {
+    /// End what it started: its tasks end with its token.
+    fn stop(&self) {
+        self.stop.cancel();
+    }
 }
 
 /// The `skills` module.
@@ -119,13 +111,14 @@ impl SkillsModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "A library of skills (instructions) the workspace’s agents and people use; each is an MCP prompt.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::WriteMemory.into()],
@@ -139,14 +132,8 @@ impl SkillsModule {
                 rpcs: specs::rpcs(),
                 ..Manifest::default()
             },
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for SkillsModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -172,16 +159,14 @@ impl Module for SkillsModule {
             stop: CancellationToken::new(),
         };
         running.seed();
-        if let Some(old) = self.running.lock().replace(running) {
-            old.stop.cancel();
-        }
+        self.running.start(running);
         Ok(())
     }
 
     /// Its `pcx.skills.v1.Skills` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(
             SkillsServer::new(handlers),
@@ -189,7 +174,7 @@ impl Module for SkillsModule {
     }
 
     async fn prompts(&self, scope: &Scope) -> Result<Vec<Prompt>, ModuleError> {
-        let running = running(&self.running)?;
+        let running = self.running.get()?;
         let docs = running.docs(scope);
         handlers::prompts(&Service::new(&docs)).await
     }
@@ -200,26 +185,13 @@ impl Module for SkillsModule {
         name: &str,
         arguments: &HashMap<String, String>,
     ) -> Result<PromptContent, ModuleError> {
-        let running = running(&self.running)?;
+        let running = self.running.get()?;
         let docs = running.docs(scope);
         handlers::prompt(&Service::new(&docs), name, arguments).await
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("skills serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(running) = self.running.lock().take() {
-            running.stop.cancel();
-        }
+        self.running.stop();
         Ok(())
     }
 }

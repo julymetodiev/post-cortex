@@ -8,10 +8,11 @@ use std::path::Path;
 
 use crate::admin::{offline_memory, open_offline};
 use crate::remote;
+use post_cortex_compose::compose::{Access, OpenedStorage};
+use post_cortex_compose::daemon::DaemonConfig;
 use post_cortex_core::archive::{ArchiveHeader, ArchivePart, ImportOptions, ImportResult};
-use post_cortex_daemon::compose::{Access, OpenedStorage};
-use post_cortex_daemon::daemon::DaemonConfig;
-use post_cortex_memory::capabilities::{ArchiveFile, ImportPreview};
+use post_cortex_core::archive::{ConflictKind, ImportPreview};
+use post_cortex_memory::capabilities::ArchiveFile;
 use post_cortex_ports::ArchiveCodec;
 use post_cortex_storage::JsonArchive;
 use tokio::io::AsyncReadExt;
@@ -30,7 +31,7 @@ fn print_card_conflicts(preview: &ImportPreview, options: &ImportOptions) {
     let cards: Vec<_> = preview
         .conflicts
         .iter()
-        .filter(|c| c.kind == "card")
+        .filter(|c| c.kind == ConflictKind::Card)
         .collect();
     if cards.is_empty() {
         return;
@@ -266,7 +267,7 @@ async fn import_through(
     let cards: Vec<_> = response
         .conflicts
         .iter()
-        .filter(|c| c.kind == "card")
+        .filter(|c| c.kind == ConflictKind::Card.as_str())
         .collect();
     if !cards.is_empty() {
         println!("Cards that differ from the file's ({}):", cards.len());

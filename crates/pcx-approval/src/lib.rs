@@ -83,36 +83,44 @@ pub fn approved_at_once(decided: &DecisionRecord) -> Option<String> {
         .and_then(|d| d.approved_by.clone())
 }
 
-/// Decision `decision` of `thread`, as the board's event says it, when it
-/// was approved: read again when a module starts, as the event may have
-/// passed while it did not run.
+/// Decision `decision` of `thread`, as the board's event says it (who
+/// approved it, the text they amended it to), when it was approved: read
+/// again when a module starts, as the event may have passed while it did
+/// not run.
 #[must_use]
 pub fn approved_in(thread: &Thread, task: &str, decision: &str) -> Option<DecisionApproved> {
     thread
         .decisions
         .iter()
         .filter(|d| d.id == decision)
-        .find_map(|d| d.decision.as_ref()?.approved_by.clone())
-        .map(|approved_by| DecisionApproved {
-            decision: decision.to_string(),
-            task: task.to_string(),
-            approved_by,
+        .find_map(|d| {
+            let data = d.decision.as_ref()?;
+            Some(DecisionApproved {
+                decision: decision.to_string(),
+                task: task.to_string(),
+                approved_by: data.approved_by.clone()?,
+                amended: data.amended.clone(),
+            })
         })
 }
 
-/// Decision `decision` of `thread`, as the board's event says it, when a
-/// person declined it: read again when a module starts, as [`approved_in`].
+/// Decision `decision` of `thread`, as the board's event says it (who
+/// declined it, and why), when a person declined it: read again when a
+/// module starts, as [`approved_in`].
 #[must_use]
 pub fn declined_in(thread: &Thread, task: &str, decision: &str) -> Option<DecisionDeclined> {
     thread
         .decisions
         .iter()
         .filter(|d| d.id == decision)
-        .find_map(|d| d.decision.as_ref()?.declined_by.clone())
-        .map(|declined_by| DecisionDeclined {
-            decision: decision.to_string(),
-            task: task.to_string(),
-            declined_by,
+        .find_map(|d| {
+            let data = d.decision.as_ref()?;
+            Some(DecisionDeclined {
+                decision: decision.to_string(),
+                task: task.to_string(),
+                declined_by: data.declined_by.clone()?,
+                note: data.decline_note.clone(),
+            })
         })
 }
 
@@ -192,6 +200,21 @@ mod tests {
         let approved = approved_in(&thread, "t", "d").unwrap();
         assert_eq!(approved.approved_by, "ana");
         assert_eq!(approved.task, "t");
+        assert_eq!(approved.amended, None);
+        let mut amended = record("d", Some("ana"));
+        if let Some(d) = amended.decision.as_mut() {
+            d.amended = Some("the text".into());
+        }
+        let thread = Thread {
+            decisions: vec![amended],
+            ..Default::default()
+        };
+        assert_eq!(
+            approved_in(&thread, "t", "d")
+                .and_then(|a| a.amended)
+                .as_deref(),
+            Some("the text")
+        );
         assert_eq!(
             approved_at_once(&record("d", Some("policy"))).as_deref(),
             Some("policy")
@@ -205,6 +228,7 @@ mod tests {
             decision: "d".into(),
             task: "t".into(),
             approved_by: "ana".into(),
+            amended: None,
         };
         let payload = |type_url: String| pbjson_types::Any {
             type_url,
@@ -239,6 +263,7 @@ mod tests {
                 id: "d".into(),
                 decision: Some(Decision {
                     declined_by: Some("ana".into()),
+                    decline_note: Some("too long".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -248,8 +273,12 @@ mod tests {
         assert!(approved_in(&thread, "t", "d").is_none());
         let said = declined_in(&thread, "t", "d").unwrap();
         assert_eq!(
-            (said.declined_by.as_str(), said.task.as_str()),
-            ("ana", "t")
+            (
+                said.declined_by.as_str(),
+                said.task.as_str(),
+                said.note.as_deref()
+            ),
+            ("ana", "t", Some("too long"))
         );
         let event = BusEvent {
             name: DECISION_DECLINED.to_string(),

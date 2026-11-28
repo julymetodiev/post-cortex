@@ -20,7 +20,6 @@ use post_cortex_proto::scheduler::{Script, WorkflowAction};
 use post_cortex_proto::workflow::RunWorkflowRequest;
 use post_cortex_proto::workflow::workflows_client::WorkflowsClient;
 use tokio_util::sync::CancellationToken;
-use tonic::Request;
 
 use crate::domain::{DEFAULT_TIMEOUT, Ended, OUTPUT_TAIL};
 use crate::ports::{Clock, World};
@@ -83,22 +82,19 @@ impl World for HostWorld {
     async fn add_task(&self, task: AddTaskRequest) -> Result<String, ModuleError> {
         let mut scope = self.scope.clone();
         scope.workspace_id = Some(task.workspace_id.clone());
-        let mut request = Request::new(task);
-        scope.to_metadata(request.metadata_mut())?;
         let added = BoardsClient::new(self.channel.clone())
-            .add_task(request)
+            .add_task(scope.request(task)?)
             .await?
             .into_inner();
         Ok(added.id)
     }
 
     async fn workflow(&self, action: &WorkflowAction) -> Result<String, ModuleError> {
-        let mut request = Request::new(RunWorkflowRequest {
+        let request = self.scope.request(RunWorkflowRequest {
             workflow: action.name.clone(),
             input: action.input.clone(),
             ..Default::default()
-        });
-        self.scope.to_metadata(request.metadata_mut())?;
+        })?;
         let run = WorkflowsClient::new(self.channel.clone())
             .run_workflow(request)
             .await?

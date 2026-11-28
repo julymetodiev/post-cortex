@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use parking_lot::Mutex;
+use pcx_module_api::digest::sha256;
 use pcx_module_api::{ModuleError, ModuleErrorKind};
-use sha2::{Digest, Sha256};
 
 use crate::HostError;
 
@@ -40,14 +40,6 @@ impl Stamp {
 /// (docs/modules/dynamic.md, pinned).
 static APPROVED: LazyLock<Mutex<HashMap<(PathBuf, String), Stamp>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// The SHA-256 of `bytes`, in lowercase hex.
-pub fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 
 /// The hash of module `module`'s executable `path`, which must be
 /// `approved`.

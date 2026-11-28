@@ -9,7 +9,10 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8, opera
     are kept there, a job's name is unique there, and every tool reads and changes only that
     workspace's jobs (docs/connect.md section 4a, a module's data). The scheduler looks for the
     jobs due in every workspace; one whose jobs cannot be read is logged and does not hold the
-    others. A job's workflow is the workflow of that name in the job's workspace.
+    others, and so is a job the rules no longer read (owner 2026-11-25: an expression a newer
+    cron parser refuses, croner 5): it is never due, `job_list` lists it without a next time,
+    and its `job_update` with an expression the rules read mends it. A job's workflow is the
+    workflow of that name in the job's workspace.
   - *A job* (document `scheduler/job`, `pcx.scheduler.v1.Job`): its name (unique, 1 to 64 of
     a-z, 0-9, '-'), when (a cron expression of five fields with its IANA time zone, or every N
     seconds, at least 60), whether it is paused, and what it does, one of: a *script* (a

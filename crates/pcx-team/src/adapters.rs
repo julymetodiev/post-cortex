@@ -19,7 +19,6 @@ use post_cortex_proto::skills::GetSkillRequest;
 use post_cortex_proto::skills::skills_client::SkillsClient;
 use post_cortex_proto::tools_git::git_client::GitClient;
 use post_cortex_proto::tools_git::{AddWorktreeRequest, Repo};
-use tonic::Request;
 
 use crate::going;
 use crate::ports::{Board, Heading, Labels, Library, Workplace};
@@ -55,13 +54,6 @@ impl<'a> HostWorld<'a> {
 
     fn docs(&self) -> HostDocuments<'_> {
         HostDocuments::new(self.channel.clone(), &self.scope, self.workspace)
-    }
-
-    /// `message` as a request in the call's scope.
-    fn request<T>(&self, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        self.scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
     }
 }
 
@@ -132,7 +124,7 @@ impl Board for HostWorld<'_> {
 
     async fn thread(&self, task: &str) -> Result<Thread, ModuleError> {
         let thread = BoardsClient::new(self.channel.clone())
-            .get_task(self.request(GetTaskRequest {
+            .get_task(self.scope.request(GetTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
             })?)
@@ -176,7 +168,7 @@ impl Board for HostWorld<'_> {
         answers: Option<&str>,
     ) -> Result<(), ModuleError> {
         BoardsClient::new(self.channel.clone())
-            .add_comment(self.request(AddCommentRequest {
+            .add_comment(self.scope.request(AddCommentRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
                 text: text.to_string(),
@@ -193,7 +185,7 @@ impl Board for HostWorld<'_> {
 impl Labels for HostWorld<'_> {
     async fn labels(&self, task: &str) -> Result<(u64, Vec<String>), ModuleError> {
         let thread = BoardsClient::new(self.channel.clone())
-            .get_task(self.request(GetTaskRequest {
+            .get_task(self.scope.request(GetTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
             })?)
@@ -210,7 +202,7 @@ impl Labels for HostWorld<'_> {
             return Ok(true);
         };
         let listed = BoardsClient::new(self.channel.clone())
-            .list_boards(self.request(ListBoardsRequest {
+            .list_boards(self.scope.request(ListBoardsRequest {
                 workspace_id: self.workspace.to_string(),
                 board: found.data.board,
             })?)
@@ -233,7 +225,7 @@ impl Labels for HostWorld<'_> {
         labels: Vec<String>,
     ) -> Result<(), ModuleError> {
         BoardsClient::new(self.channel.clone())
-            .update_task(self.request(UpdateTaskRequest {
+            .update_task(self.scope.request(UpdateTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
                 version,
@@ -250,7 +242,7 @@ impl Workplace for HostWorld<'_> {
     async fn repository(&self, task: &str) -> Result<Option<String>, ModuleError> {
         let mut boards = BoardsClient::new(self.channel.clone());
         let thread = boards
-            .get_task(self.request(GetTaskRequest {
+            .get_task(self.scope.request(GetTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
             })?)
@@ -262,7 +254,7 @@ impl Workplace for HostWorld<'_> {
             .map(|t| t.board)
             .unwrap_or_default();
         let listed = boards
-            .list_boards(self.request(ListBoardsRequest {
+            .list_boards(self.scope.request(ListBoardsRequest {
                 workspace_id: self.workspace.to_string(),
                 board,
             })?)
@@ -283,7 +275,7 @@ impl Workplace for HostWorld<'_> {
         branch: &str,
     ) -> Result<String, ModuleError> {
         let made = GitClient::new(self.channel.clone())
-            .add_worktree(self.request(AddWorktreeRequest {
+            .add_worktree(self.scope.request(AddWorktreeRequest {
                 at: Some(Repo {
                     repo: repository.to_string(),
                     root: String::new(),
@@ -300,7 +292,7 @@ impl Workplace for HostWorld<'_> {
     async fn link(&self, task: &str, branch: &str) -> Result<(), ModuleError> {
         let (version, _) = self.labels(task).await?;
         BoardsClient::new(self.channel.clone())
-            .update_task(self.request(UpdateTaskRequest {
+            .update_task(self.scope.request(UpdateTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
                 version,
@@ -316,7 +308,7 @@ impl Workplace for HostWorld<'_> {
 impl Library for HostWorld<'_> {
     async fn skill(&self, name: &str) -> Result<Option<String>, ModuleError> {
         let found = SkillsClient::new(self.channel.clone())
-            .get_skill(self.request(GetSkillRequest {
+            .get_skill(self.scope.request(GetSkillRequest {
                 name: name.to_string(),
             })?)
             .await;

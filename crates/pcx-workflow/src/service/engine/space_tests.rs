@@ -62,11 +62,11 @@ async fn runs_of_two_workspaces_go_at_once_each_kept_in_its_own() {
     // other's documents.
     let of = |runs: Vec<Kept<Run>>| runs.into_iter().map(|r| r.id).collect::<Vec<_>>();
     assert_eq!(
-        of(in_a.runs("too-many-tasks", 0).await.unwrap()),
+        of(in_a.runs("too-many-tasks", 0, "", 0).await.unwrap().0),
         std::slice::from_ref(&run_a.id)
     );
     assert_eq!(
-        of(in_b.runs("too-many-tasks", 0).await.unwrap()),
+        of(in_b.runs("too-many-tasks", 0, "", 0).await.unwrap().0),
         std::slice::from_ref(&run_b.id)
     );
 }
@@ -112,7 +112,7 @@ async fn an_event_starts_runs_only_in_the_workspace_it_is_of() {
     in_a.heard(&moved("b"));
     let mut runs_b = Vec::new();
     for _ in 0..200 {
-        runs_b = in_b.runs("too-many-tasks", 0).await.unwrap();
+        runs_b = in_b.runs("too-many-tasks", 0, "", 0).await.unwrap().0;
         if !runs_b.is_empty() {
             break;
         }
@@ -121,15 +121,19 @@ async fn an_event_starts_runs_only_in_the_workspace_it_is_of() {
     assert_eq!(runs_b.len(), 1, "the event's own workspace");
     settled(&in_b, &runs_b[0].id, false).await;
     assert!(
-        in_a.runs("too-many-tasks", 0).await.unwrap().is_empty(),
+        in_a.runs("too-many-tasks", 0, "", 0)
+            .await
+            .unwrap()
+            .0
+            .is_empty(),
         "not the other workspace"
     );
     // An event of no workspace is heard in each.
     in_a.heard(&moved(""));
     let mut runs_a = Vec::new();
     for _ in 0..200 {
-        runs_a = in_a.runs("too-many-tasks", 0).await.unwrap();
-        runs_b = in_b.runs("too-many-tasks", 0).await.unwrap();
+        runs_a = in_a.runs("too-many-tasks", 0, "", 0).await.unwrap().0;
+        runs_b = in_b.runs("too-many-tasks", 0, "", 0).await.unwrap().0;
         if runs_a.len() == 1 && runs_b.len() == 2 {
             break;
         }

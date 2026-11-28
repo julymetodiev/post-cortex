@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
+#![cfg(unix)]
+
 use super::*;
 
 use std::collections::HashMap;
@@ -27,7 +29,7 @@ fn script(
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     ScriptSpec {
         id: name.to_string(),
-        sha256: pin::sha256(&std::fs::read(&path).unwrap()),
+        sha256: pcx_module_api::digest::sha256(&std::fs::read(&path).unwrap()),
         command: path,
         args: Vec::new(),
         events: vec![ScriptEvent {

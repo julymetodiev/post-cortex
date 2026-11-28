@@ -18,6 +18,7 @@ pub fn broken(rule: Broken) -> ModuleError {
         Broken::Columns(_)
         | Broken::UnknownColumn { .. }
         | Broken::Empty(_)
+        | Broken::AmendedOnlyApproving
         | Broken::SelfLink
         | Broken::NotOnBoard { .. }
         | Broken::Nested { .. }
@@ -25,7 +26,8 @@ pub fn broken(rule: Broken) -> ModuleError {
         | Broken::Cycle { .. }
         | Broken::NotInColumn { .. }
         | Broken::LongKey { .. }
-        | Broken::Ambiguous { .. } => ModuleErrorKind::InvalidArgument,
+        | Broken::Ambiguous { .. }
+        | Broken::RunOfNoWorkflow { .. } => ModuleErrorKind::InvalidArgument,
     };
     ModuleError::new(kind, rule.to_string())
 }

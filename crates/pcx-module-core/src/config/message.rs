@@ -8,6 +8,7 @@
 //! the grant of its turns, and its JSON form, which a configuration file
 //! holds.
 
+mod keys;
 mod secrets;
 
 use std::collections::HashSet;
@@ -26,7 +27,7 @@ use crate::config::pattern::{declared, whole};
 use crate::config::{ConfigError, SchemaError, descriptors};
 use post_cortex_proto::module as wire;
 
-use crate::name::is_slug;
+use keys::{check_keys, uuid_text};
 use secrets::{Step, names};
 
 /// The option of a settings field.
@@ -70,6 +71,8 @@ struct Shown {
     workspace: bool,
     board: bool,
     key: bool,
+    /// One of the persons the configuration's `PersonGrant` names.
+    person: bool,
     /// What its text must match whole; empty: any text.
     pattern: String,
     /// A text that matches `pattern`.
@@ -92,6 +95,17 @@ fn refused(field: impl Into<String>, reason: impl Into<String>) -> ConfigError {
     ConfigError {
         field: field.into(),
         reason: reason.into(),
+    }
+}
+
+/// Why `name` is no person setting's value: none of `persons`.
+fn not_a_person(name: &str, persons: &[String]) -> String {
+    match persons {
+        [] => format!("{name} is not one of the persons it acts for: it acts for no one yet"),
+        _ => format!(
+            "{name} is not one of the persons it acts for ({})",
+            persons.join(", ")
+        ),
     }
 }
 
@@ -130,7 +144,26 @@ impl ConfigType {
             secrets: Vec::new(),
         };
         let mut open = HashSet::new();
-        config.fields(&message, &mut Vec::new(), Within::Outside, false, &mut open)?;
+        let mut persons = false;
+        config.fields(
+            &message,
+            &mut Vec::new(),
+            Within::Outside,
+            false,
+            &mut open,
+            &mut persons,
+        )?;
+        let granted = message
+            .fields()
+            .any(|f| matches!(f.kind(), Kind::Message(m) if m.full_name() == PERSONS));
+        if persons && !granted {
+            return Err(at(
+                &[],
+                format!(
+                    "a person setting names one of the persons of a {PERSONS} field, and the message has none"
+                ),
+            ));
+        }
         Ok(Some(config))
     }
 
@@ -169,6 +202,7 @@ impl ConfigType {
             workspace: flag("workspace"),
             board: flag("board"),
             key: flag("key"),
+            person: flag("person"),
             pattern: text("pattern"),
             example: text("example"),
         }
@@ -192,7 +226,8 @@ impl ConfigType {
     }
 
     /// Check the fields of `message` at `path`, which lies `within` lists
-    /// (`element`: it is a list's element), collecting the secrets.
+    /// (`element`: it is a list's element), collecting the secrets and
+    /// whether a field is a person.
     fn fields(
         &mut self,
         message: &MessageDescriptor,
@@ -200,6 +235,7 @@ impl ConfigType {
         within: Within,
         element: bool,
         open: &mut HashSet<String>,
+        persons: &mut bool,
     ) -> Result<(), SchemaError> {
         if !open.insert(message.full_name().to_string()) {
             return Err(at(path, format!("{} holds itself", message.full_name())));
@@ -242,6 +278,10 @@ impl ConfigType {
             if shown.board && shown.workspace {
                 return Err(at(path, "a setting is a workspace or a board, not both"));
             }
+            if shown.person && !string {
+                return Err(at(path, "a person is a string"));
+            }
+            *persons |= shown.person;
             declared(&shown.pattern, &shown.example, string).map_err(|why| at(path, why))?;
             match field.kind() {
                 Kind::Bytes => return Err(at(path, "bytes are no setting")),
@@ -254,7 +294,7 @@ impl ConfigType {
                         (true, Within::Outside, Some(_)) => Within::Keyed,
                         (true, _, _) => Within::Unkeyed,
                     };
-                    self.fields(&inner, path, inner_within, field.is_list(), open)?;
+                    self.fields(&inner, path, inner_within, field.is_list(), open, persons)?;
                 }
                 _ => {}
             }
@@ -292,16 +332,23 @@ impl ConfigType {
     }
 
     /// Check `config`: a message of this type, every required setting
-    /// set, every workspace a workspace id.
+    /// set, every workspace a workspace id, every person one of those its
+    /// `PersonGrant` names.
     ///
     /// # Errors
     /// The first setting at fault and why.
     pub fn check(&self, config: &Any) -> Result<(), ConfigError> {
         let message = self.decode(config)?;
-        self.check_message(&message, "")
+        let persons = self.persons(config)?;
+        self.check_message(&message, "", &persons)
     }
 
-    fn check_message(&self, message: &DynamicMessage, prefix: &str) -> Result<(), ConfigError> {
+    fn check_message(
+        &self,
+        message: &DynamicMessage,
+        prefix: &str,
+        persons: &[String],
+    ) -> Result<(), ConfigError> {
         for field in message.descriptor().fields() {
             let named = if prefix.is_empty() {
                 field.name().to_string()
@@ -339,6 +386,9 @@ impl ConfigType {
                     Field::String(id) if shown.board && !id.is_empty() && !uuid_text(id) => {
                         return Err(refused(path, "is a board id (a 36-char UUID)"));
                     }
+                    Field::String(name) if shown.person && !persons.contains(name) => {
+                        return Err(refused(path, not_a_person(name, persons)));
+                    }
                     Field::String(text) if !shown.pattern.is_empty() => {
                         let pattern = whole(&shown.pattern).map_err(|why| refused(&path, why))?;
                         if !pattern.is_match(text) {
@@ -348,7 +398,7 @@ impl ConfigType {
                             ));
                         }
                     }
-                    Field::Message(inner) => self.check_message(inner, &path)?,
+                    Field::Message(inner) => self.check_message(inner, &path, persons)?,
                     _ => {}
                 }
             }
@@ -431,32 +481,4 @@ impl ConfigType {
             .map(|grant| grant.persons)
             .unwrap_or_default())
     }
-}
-
-/// Whether `id` is a workspace id: a 36-char UUID.
-fn uuid_text(id: &str) -> bool {
-    id.len() == 36 && uuid::Uuid::try_parse(id).is_ok()
-}
-
-/// Check the keys of a list's `elements`: each names its element (1 to
-/// 64 of a-z, 0-9, '-') and no two are the same.
-fn check_keys(elements: &[Field], key: &FieldDescriptor, named: &str) -> Result<(), ConfigError> {
-    let mut seen = HashSet::new();
-    for (i, element) in elements.iter().enumerate() {
-        let Field::Message(element) = element else {
-            continue;
-        };
-        let name = element.get_field(key);
-        let path = format!("{named}[{i}].{}", key.name());
-        let Some(name) = name.as_str().filter(|n| is_slug(n)) else {
-            return Err(refused(
-                path,
-                "names its element: 1 to 64 of a-z, 0-9 and '-'",
-            ));
-        };
-        if !seen.insert(name.to_string()) {
-            return Err(refused(path, format!("{name} names two elements")));
-        }
-    }
-    Ok(())
 }

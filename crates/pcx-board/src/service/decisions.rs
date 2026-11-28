@@ -10,7 +10,7 @@ use pcx_documents::Item;
 use pcx_module_api::ModuleError;
 use pcx_team::{Act, Stakes};
 
-use crate::domain::{self, Board, Decision, DecisionRules, Kind, Risk, Task};
+use crate::domain::{self, Board, Decision, DecisionRules, Kind, OnTask, Risk, Task, Verdict};
 use crate::ports::{BoardEvent, DecisionRecord};
 use crate::service::{Service, broken};
 use crate::team::TeamRules;
@@ -29,12 +29,14 @@ pub struct Entry {
 }
 
 impl Service<'_> {
-    /// The caller's decision on task `id`, recorded in the board's
-    /// session; one with a risk holds the task until approved, and keeps
-    /// why the team's policy did not approve it.
+    /// The caller's decision on task `id`, asked by `run` when the workflow
+    /// module calls (as the host names the caller), recorded in the board's
+    /// session; one with a risk holds the task until approved, and keeps why
+    /// the team's policy did not approve it.
     ///
     /// # Errors
-    /// The call names no author; no such task; an empty what or why.
+    /// The call names no author; no such task; an empty what or why; a run
+    /// named by another caller.
     pub async fn decide(
         &self,
         id: &str,
@@ -42,13 +44,18 @@ impl Service<'_> {
         why: &str,
         risk: Risk,
         stakes: Stakes,
+        run: Option<&str>,
     ) -> Result<Item<Decision>, ModuleError> {
         let author = self.author()?;
         self.authorize(Act::Decide).await?;
         let task = self.task(id).await?;
         let board = self.board(&task.data.board).await?;
-        let decision =
-            domain::decide(&task.document.id, what, why, author, risk, stakes).map_err(broken)?;
+        let run = domain::asked_by_run(run, self.module).map_err(broken)?;
+        let on = OnTask {
+            task: &task.document.id,
+            board: &task.data.board,
+        };
+        let decision = domain::decide(on, what, why, author, risk, stakes, run).map_err(broken)?;
         let text = format!("{}\n\n{}", decision.what, decision.why);
         let mut written = self.create(Kind::Decision, &decision, &text).await?;
         // Inside the trust a person gave the author's team: approved at
@@ -56,7 +63,8 @@ impl Service<'_> {
         if written.data.pending() {
             let weighed = match TeamRules::new(self.docs).weigh(author, &written).await? {
                 Ok(approver) => {
-                    domain::approve(written.data.clone(), &approver, None).map_err(broken)?
+                    domain::approve(written.data.clone(), &approver, Verdict::default())
+                        .map_err(broken)?
                 }
                 Err(hold) => domain::held(written.data.clone(), &hold),
             };
@@ -90,6 +98,7 @@ impl Service<'_> {
                     decision: written.document.id.clone(),
                     task: task.document.id,
                     approved_by: approved_by.clone(),
+                    amended: None,
                 })
                 .await;
         }
@@ -101,12 +110,18 @@ impl Service<'_> {
     /// task is held.
     ///
     /// # Errors
-    /// The call names no author; no such decision; it is not approved; it
-    /// changed since `version` (`Conflict`).
-    pub async fn revoke(&self, id: &str, version: u64) -> Result<Item<Decision>, ModuleError> {
+    /// The call names no author; an amended text in `verdict`; no such
+    /// decision; it is not approved; it changed since `version`
+    /// (`Conflict`).
+    pub async fn revoke(
+        &self,
+        id: &str,
+        version: u64,
+        verdict: Verdict,
+    ) -> Result<Item<Decision>, ModuleError> {
         self.author()?;
         let current: Item<Decision> = self.get(Kind::Decision, id).await?;
-        let revoked = domain::revoke(current.data).map_err(broken)?;
+        let revoked = domain::revoke(current.data, verdict).map_err(broken)?;
         self.change(
             Kind::Decision,
             id,
@@ -140,22 +155,23 @@ impl Service<'_> {
     }
 
     /// Decline decision `id` from `version`, as the caller (a person: the
-    /// host refuses this to agents), with `note` for the record: it stays
-    /// declined in its task's thread, holds the task no more, and who
-    /// asked it hears that it was declined.
+    /// host refuses this to agents), with `verdict`'s note for the record
+    /// (why): it stays declined in its task's thread, holds the task no
+    /// more, and who asked it hears that it was declined, and why.
     ///
     /// # Errors
-    /// The call names no author; no such decision; it waits for no
-    /// approval; it changed since `version` (`Conflict`).
+    /// The call names no author; an amended text in `verdict`; no such
+    /// decision; it waits for no approval; it changed since `version`
+    /// (`Conflict`).
     pub async fn decline(
         &self,
         id: &str,
         version: u64,
-        note: Option<String>,
+        verdict: Verdict,
     ) -> Result<Item<Decision>, ModuleError> {
         let author = self.author()?;
         let current: Item<Decision> = self.get(Kind::Decision, id).await?;
-        let declined = domain::decline(current.data, author, note).map_err(broken)?;
+        let declined = domain::decline(current.data, author, verdict).map_err(broken)?;
         let written = self
             .change(
                 Kind::Decision,
@@ -170,27 +186,30 @@ impl Service<'_> {
                 decision: written.document.id.clone(),
                 task: written.data.task.clone(),
                 declined_by: author.to_string(),
+                note: written.data.decline_note.clone(),
             })
             .await;
         Ok(written)
     }
 
     /// Approve decision `id` from `version`, as the caller (a person: the
-    /// host refuses this to agents), with `note` for the record: a note is
-    /// recorded in the board's session too.
+    /// host refuses this to agents), with `verdict`'s note for the record
+    /// and the text it amends what was decided to: a note or an amended
+    /// text is recorded in the board's session too.
     ///
     /// # Errors
     /// The call names no author; no such decision; it waits for no
-    /// approval; it changed since `version` (`Conflict`).
+    /// approval; an amended text that says nothing; it changed since
+    /// `version` (`Conflict`).
     pub async fn approve(
         &self,
         id: &str,
         version: u64,
-        note: Option<String>,
+        verdict: Verdict,
     ) -> Result<Item<Decision>, ModuleError> {
         let author = self.author()?;
         let current: Item<Decision> = self.get(Kind::Decision, id).await?;
-        let approved = domain::approve(current.data, author, note).map_err(broken)?;
+        let approved = domain::approve(current.data, author, verdict).map_err(broken)?;
         let written = self
             .change(
                 Kind::Decision,
@@ -200,7 +219,7 @@ impl Service<'_> {
                 &current.document.text,
             )
             .await?;
-        if let Some(note) = &written.data.approval_note {
+        if let Some(why) = domain::approval_record(&written.data) {
             let task = self.task(&written.data.task).await?;
             let board = self.board(&task.data.board).await?;
             self.records
@@ -208,7 +227,7 @@ impl Service<'_> {
                     &board.data.session_id,
                     &DecisionRecord {
                         what: format!("Approved: {}", written.data.what),
-                        why: note.clone(),
+                        why,
                         task: task.data.title,
                         board: board.data.name,
                         decided_by: author.to_string(),
@@ -221,6 +240,7 @@ impl Service<'_> {
                 decision: written.document.id.clone(),
                 task: written.data.task.clone(),
                 approved_by: author.to_string(),
+                amended: written.data.amended.clone(),
             })
             .await;
         Ok(written)

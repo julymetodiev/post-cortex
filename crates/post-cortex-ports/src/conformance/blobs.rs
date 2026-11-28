@@ -5,6 +5,7 @@
 //! against a blob adapter with [`blob_conformance_suite!`](crate::blob_conformance_suite).
 //! Each case deletes what it put, so it runs on a real store too.
 
+use crate::conformance::Case;
 use chrono::{DateTime, Duration, Utc};
 
 use crate::conformance::at as second;
@@ -33,53 +34,53 @@ fn blob(seed: u8, bytes: &[u8], at: DateTime<Utc>) -> Blob {
 }
 
 /// A blob put is read back whole, and its info stays.
-pub async fn a_blob_round_trips(store: &dyn BlobStore) {
+pub async fn a_blob_round_trips(store: &dyn BlobStore) -> Case {
     let workspace = Uuid::new_v4();
     let put = blob(1, &[0, 1, 2, 127, 128, 255], second(0));
-    let kept = store.put_blob(workspace, put.clone()).await.unwrap();
+    let kept = store.put_blob(workspace, put.clone()).await?;
     assert_eq!(kept, put.info);
     assert_eq!(
-        store.get_blob(workspace, &put.info.id).await.unwrap(),
+        store.get_blob(workspace, &put.info.id).await?,
         Some(put.clone())
     );
     assert_eq!(
-        store.stat_blob(workspace, &put.info.id).await.unwrap(),
+        store.stat_blob(workspace, &put.info.id).await?,
         Some(put.info.clone())
     );
-    assert!(store.delete_blob(workspace, &put.info.id).await.unwrap());
+    assert!(store.delete_blob(workspace, &put.info.id).await?);
+    Ok(())
 }
 
 /// A blob put again is not written again: the first one stays.
-pub async fn a_blob_is_written_once(store: &dyn BlobStore) {
+pub async fn a_blob_is_written_once(store: &dyn BlobStore) -> Case {
     let workspace = Uuid::new_v4();
     let first = blob(2, b"same", second(0));
-    store.put_blob(workspace, first.clone()).await.unwrap();
+    store.put_blob(workspace, first.clone()).await?;
     let again = blob(2, b"same", second(0) + Duration::hours(1));
-    let kept = store.put_blob(workspace, again).await.unwrap();
+    let kept = store.put_blob(workspace, again).await?;
     assert_eq!(kept.put_at, first.info.put_at);
-    assert!(store.delete_blob(workspace, &first.info.id).await.unwrap());
+    assert!(store.delete_blob(workspace, &first.info.id).await?);
+    Ok(())
 }
 
 /// One workspace's blobs are not another's; they are listed and deleted.
-pub async fn blobs_are_per_workspace(store: &dyn BlobStore) {
+pub async fn blobs_are_per_workspace(store: &dyn BlobStore) -> Case {
     let (one, other) = (Uuid::new_v4(), Uuid::new_v4());
     let a = blob(3, b"a", second(0));
     let b = blob(4, b"bb", second(1));
-    store.put_blob(one, a.clone()).await.unwrap();
-    store.put_blob(one, b.clone()).await.unwrap();
-    assert_eq!(store.stat_blob(other, &a.info.id).await.unwrap(), None);
-    assert!(store.list_blobs(other).await.unwrap().is_empty());
-    let mut listed = store.list_blobs(one).await.unwrap();
+    store.put_blob(one, a.clone()).await?;
+    store.put_blob(one, b.clone()).await?;
+    assert_eq!(store.stat_blob(other, &a.info.id).await?, None);
+    assert!(store.list_blobs(other).await?.is_empty());
+    let mut listed = store.list_blobs(one).await?;
     listed.sort_by(|x, y| x.id.cmp(&y.id));
     assert_eq!(listed, [a.info.clone(), b.info.clone()]);
-    assert!(store.delete_blob(one, &a.info.id).await.unwrap());
-    assert!(!store.delete_blob(one, &a.info.id).await.unwrap());
-    assert_eq!(store.get_blob(one, &a.info.id).await.unwrap(), None);
-    assert_eq!(
-        store.list_blobs(one).await.unwrap(),
-        std::slice::from_ref(&b.info)
-    );
-    assert!(store.delete_blob(one, &b.info.id).await.unwrap());
+    assert!(store.delete_blob(one, &a.info.id).await?);
+    assert!(!store.delete_blob(one, &a.info.id).await?);
+    assert_eq!(store.get_blob(one, &a.info.id).await?, None);
+    assert_eq!(store.list_blobs(one).await?, std::slice::from_ref(&b.info));
+    assert!(store.delete_blob(one, &b.info.id).await?);
+    Ok(())
 }
 
 /// One `#[tokio::test]` per case of the blob suite, run against the
@@ -105,7 +106,7 @@ macro_rules! blob_conformance_cases {
                 #[tokio::test(flavor = "multi_thread")]
                 async fn $case() {
                     let store = $open.await;
-                    $crate::conformance::blobs::$case(&store).await;
+                    $crate::conformance::blobs::$case(&store).await.unwrap();
                 }
             )+
         }

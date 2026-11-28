@@ -8,7 +8,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_documents::SharedDocuments;
 use pcx_module_api::bus::Followed;
 use pcx_module_api::grpc::{self, GrpcChannel};
@@ -177,19 +176,13 @@ impl Running {
 
 /// The running module, shared by the module and its service; none until it
 /// starts.
-pub type Shared = Arc<Mutex<Option<Arc<Running>>>>;
+pub type Shared = pcx_module_api::Slot<Arc<Running>>;
 
-/// The running module of `shared`.
-///
-/// # Errors
-/// `Unavailable` before it starts.
-pub fn running(shared: &Shared) -> Result<Arc<Running>, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::Unavailable,
-            "the dynamic module has not started",
-        )
-    })
+impl pcx_module_api::Stop for Running {
+    /// End what it started: its tasks end with its token.
+    fn stop(&self) {
+        self.stop.cancel();
+    }
 }
 
 /// The module.
@@ -214,14 +207,15 @@ impl DynamicModule {
     }
 
     /// The module, reaching the launcher of `launcher`.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new(launcher: LauncherConfig) -> Self {
+    pub fn new(version: &str, launcher: LauncherConfig) -> Self {
         Self {
             max_modules: None,
             manifest: Manifest {
                 description: "Modules in Python or TypeScript installed into a running host, each version checked in a locked run and approved by a person.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::WriteMemory.into()],
@@ -240,7 +234,7 @@ impl DynamicModule {
                 ..Manifest::default()
             },
             launcher,
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
     }
 }
@@ -272,9 +266,7 @@ impl Module for DynamicModule {
             stop: CancellationToken::new(),
         });
         running.follow();
-        if let Some(old) = self.running.lock().replace(running) {
-            old.stop.cancel();
-        }
+        self.running.start(running);
         Ok(())
     }
 
@@ -289,15 +281,13 @@ impl Module for DynamicModule {
     fn services(&self) -> Option<GrpcChannel> {
         Some(grpc::routes(tonic::service::Routes::new(
             DynamicServer::new(Handlers {
-                shared: Arc::clone(&self.running),
+                shared: self.running.clone(),
             }),
         )))
     }
 
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(running) = self.running.lock().take() {
-            running.stop.cancel();
-        }
+        self.running.stop();
         Ok(())
     }
 }

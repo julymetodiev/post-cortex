@@ -5,6 +5,7 @@
 //! read by name after a position, old events dropped, and each follower's
 //! cursor per name moving only forward.
 
+use crate::conformance::Case;
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
@@ -30,156 +31,106 @@ fn event(name: &str, emitted: DateTime<Utc>) -> NewBusEvent {
 
 /// Positions follow the appends; a name's events read after a position in
 /// order, at most the limit; an event reads back as it was appended.
-pub async fn positions_are_ordered_by_name_and_never_reused(stores: &Stores) {
-    assert_eq!(stores.events.oldest_event().await.unwrap(), None);
+pub async fn positions_are_ordered_by_name_and_never_reused(stores: &Stores) -> Case {
+    assert_eq!(stores.events.oldest_event().await?, None);
     let mut appended = Vec::new();
     for name in [
         "board.task_moved",
         "board.decision_made",
         "board.task_moved",
     ] {
-        appended.push(
-            stores
-                .events
-                .append_event(event(name, at(0)))
-                .await
-                .unwrap(),
-        );
+        appended.push(stores.events.append_event(event(name, at(0))).await?);
     }
     let positions: Vec<u64> = appended.iter().map(|e| e.position).collect();
     assert!(positions.windows(2).all(|w| w[0] < w[1]), "{positions:?}");
-    assert_eq!(
-        stores.events.oldest_event().await.unwrap(),
-        Some(positions[0])
-    );
+    assert_eq!(stores.events.oldest_event().await?, Some(positions[0]));
 
     let moved = stores
         .events
         .events_after("board.task_moved", 0, 10)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(moved, vec![appended[0].clone(), appended[2].clone()]);
     let after = stores
         .events
         .events_after("board.task_moved", positions[0], 10)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(after, vec![appended[2].clone()]);
-    let one = stores
-        .events
-        .events_after("board.task_moved", 0, 1)
-        .await
-        .unwrap();
+    let one = stores.events.events_after("board.task_moved", 0, 1).await?;
     assert_eq!(one, vec![appended[0].clone()]);
     assert!(
         stores
             .events
             .events_after("mail.sent", 0, 10)
-            .await
-            .unwrap()
+            .await?
             .is_empty()
     );
+    Ok(())
 }
 
 /// Appends at once each get a position of their own.
-pub async fn racing_appends_get_distinct_positions(stores: &Stores) {
+pub async fn racing_appends_get_distinct_positions(stores: &Stores) -> Case {
     let appends = (0..16).map(|_| stores.events.append_event(event("board.task_moved", at(0))));
-    let positions: BTreeSet<u64> = futures::future::join_all(appends)
+    let positions = futures::future::join_all(appends)
         .await
         .into_iter()
-        .map(|appended| appended.unwrap().position)
-        .collect();
+        .map(|appended| appended.map(|a| a.position))
+        .collect::<Result<BTreeSet<u64>, _>>()?;
     assert_eq!(positions.len(), 16);
     let read = stores
         .events
         .events_after("board.task_moved", 0, 100)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(read.len(), 16);
+    Ok(())
 }
 
 /// Events emitted before a time are dropped, each name keeping the newest
 /// position dropped; the next append still gets a position after every one
 /// ever given.
-pub async fn old_events_are_dropped(stores: &Stores) {
+pub async fn old_events_are_dropped(stores: &Stores) -> Case {
     let old = stores
         .events
         .append_event(event("board.task_moved", at(0)))
-        .await
-        .unwrap();
+        .await?;
     let kept = stores
         .events
         .append_event(event("board.task_moved", at(100)))
-        .await
-        .unwrap();
+        .await?;
+    assert_eq!(stores.events.dropped_through("board.task_moved").await?, 0);
+    assert_eq!(stores.events.drop_events_before(at(50)).await?, 1);
+    assert_eq!(stores.events.oldest_event().await?, Some(kept.position));
     assert_eq!(
-        stores
-            .events
-            .dropped_through("board.task_moved")
-            .await
-            .unwrap(),
-        0
-    );
-    assert_eq!(stores.events.drop_events_before(at(50)).await.unwrap(), 1);
-    assert_eq!(
-        stores.events.oldest_event().await.unwrap(),
-        Some(kept.position)
-    );
-    assert_eq!(
-        stores
-            .events
-            .dropped_through("board.task_moved")
-            .await
-            .unwrap(),
+        stores.events.dropped_through("board.task_moved").await?,
         old.position
     );
-    assert_eq!(stores.events.dropped_through("mail.sent").await.unwrap(), 0);
-    assert_eq!(stores.events.drop_events_before(at(200)).await.unwrap(), 1);
-    assert_eq!(stores.events.oldest_event().await.unwrap(), None);
+    assert_eq!(stores.events.dropped_through("mail.sent").await?, 0);
+    assert_eq!(stores.events.drop_events_before(at(200)).await?, 1);
+    assert_eq!(stores.events.oldest_event().await?, None);
     assert_eq!(
-        stores
-            .events
-            .dropped_through("board.task_moved")
-            .await
-            .unwrap(),
+        stores.events.dropped_through("board.task_moved").await?,
         kept.position
     );
     let next = stores
         .events
         .append_event(event("board.task_moved", at(300)))
-        .await
-        .unwrap();
+        .await?;
     assert!(next.position > kept.position && kept.position > old.position);
+    Ok(())
 }
 
 /// A follower's cursor is per name, starts at 0 and only moves forward.
-pub async fn cursors_only_move_forward(stores: &Stores) {
+pub async fn cursors_only_move_forward(stores: &Stores) -> Case {
     let name = "board.task_moved";
-    assert_eq!(stores.cursors.cursor("team", name).await.unwrap(), 0);
-    stores
-        .cursors
-        .advance_cursor("team", name, 5)
-        .await
-        .unwrap();
-    stores
-        .cursors
-        .advance_cursor("team", name, 3)
-        .await
-        .unwrap();
-    assert_eq!(stores.cursors.cursor("team", name).await.unwrap(), 5);
-    stores
-        .cursors
-        .advance_cursor("team", name, 9)
-        .await
-        .unwrap();
-    assert_eq!(stores.cursors.cursor("team", name).await.unwrap(), 9);
+    assert_eq!(stores.cursors.cursor("team", name).await?, 0);
+    stores.cursors.advance_cursor("team", name, 5).await?;
+    stores.cursors.advance_cursor("team", name, 3).await?;
+    assert_eq!(stores.cursors.cursor("team", name).await?, 5);
+    stores.cursors.advance_cursor("team", name, 9).await?;
+    assert_eq!(stores.cursors.cursor("team", name).await?, 9);
     assert_eq!(
-        stores
-            .cursors
-            .cursor("team", "board.decision_made")
-            .await
-            .unwrap(),
+        stores.cursors.cursor("team", "board.decision_made").await?,
         0
     );
-    assert_eq!(stores.cursors.cursor("telegram", name).await.unwrap(), 0);
+    assert_eq!(stores.cursors.cursor("telegram", name).await?, 0);
+    Ok(())
 }

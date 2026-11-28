@@ -22,9 +22,12 @@ def tool(name, **args):
 
 
 class StopCheck(unittest.TestCase):
-    def run_hook(self, entries, *flags, **payload):
+    def run_hook(self, entries, *flags, reads=None, **payload):
         with tempfile.TemporaryDirectory() as root:
             root = str(pathlib.Path(root).resolve())
+            if reads is not None:  # the project's own read-only commands
+                (pathlib.Path(root) / ".claude").mkdir()
+                (pathlib.Path(root) / ".claude/pcx-reads.txt").write_text(reads)
             transcript = pathlib.Path(root) / "t.jsonl"
             # "{root}" in a path is the project.
             lines = (json.dumps(e).replace("{root}", root) for e in entries)
@@ -33,7 +36,7 @@ class StopCheck(unittest.TestCase):
             data = dict({"transcript_path": str(transcript), "cwd": root}, **payload)
             # With a session id the hook does not look for a project's own copy.
             # "{root}/cfg" is Claude Code's config directory.
-            env = dict(os.environ, CLAUDE_CONFIG_DIR=root + "/cfg")
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=root + "/cfg", CLAUDE_PROJECT_DIR=root)
             out = subprocess.run(
                 [sys.executable, "-I", str(HOOK), *flags, "S"],
                 input=json.dumps(data),
@@ -83,6 +86,16 @@ class StopCheck(unittest.TestCase):
             "for f in a b; do wc -l $f; done",
             "diff <(sort a) <(sort b)",
             "echo $((1 + 2))",
+            "ssh host ls",
+            "set -a; set +a; set -euo pipefail; set -o errexit",
+            "ssh -o ConnectTimeout=10 -n host 'sudo docker logs c --since 5m 2>&1 | tail -4'",
+            "ssh host 'docker exec c cat /etc/hosts'",
+            "timeout 60 tail -f a.log",
+            "kubectl --context k -n ns get pods -o wide",
+            "kubectl --context k logs pod/x --since=10m",
+            "curl -s -u u:p http://ch:8123 --data-binary \"SELECT count() FROM t WHERE d = '2026-11-24'\"",
+            "curl -s https://example.com/status",
+            "aws --endpoint-url https://s3 --region eu2 s3 ls s3://b/p/",
         ):
             with self.subTest(command=command):
                 self.passes([user("look"), tool("Bash", command=command)])
@@ -100,7 +113,21 @@ class StopCheck(unittest.TestCase):
             "find . -delete",
             "git commit -m x",
             "git -C /p push",
-            "ssh host ls",
+            "ssh host",
+            "ssh host rm a",
+            "ssh host 'docker restart c'",
+            "ssh host 'docker exec c om ingest stop 5'",
+            "sudo rm a",
+            "timeout 60 make",
+            "kubectl --context k apply -k overlay",
+            "kubectl -n ns delete pod x",
+            "curl -s http://ch:8123 --data-binary 'INSERT INTO t VALUES (1)'",
+            "curl -s http://ch:8123 --data-binary 'SELECT 1; DROP TABLE t'",
+            "curl -s http://ch:8123 --data-binary @q.sql",
+            "curl -s http://ch:8123 --data-binary \"$1\"",
+            "curl -o out.bin https://example.com/f",
+            "curl -X DELETE https://example.com/x",
+            "aws s3 cp a s3://b/a",
             "ls | xargs rm",
             "echo 'unclosed",
             "L=$(make); cat $L",
@@ -111,6 +138,24 @@ class StopCheck(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.blocks([user("do"), tool("Bash", command=command)], "ran `")
+
+    def test_a_projects_own_reads_pass(self):
+        reads = "# what acme reads\nacme jobs status\nacme jobs schedule list  # the schedules\n'unclosed\n\n"
+        for command in (
+            "acme jobs status",
+            "acme jobs status --queue fast",
+            "/usr/local/bin/acme jobs schedule list",
+            "ssh build-host 'docker exec acme-worker-1 acme jobs status' | tail -5",
+        ):
+            with self.subTest(command=command):
+                _, out = self.run_hook([user("x"), tool("Bash", command=command)], reads=reads)
+                self.assertEqual(out, "")
+        for command in ("acme jobs stop 3", "acme jobs schedule add x", "acme jobs", "acme jobs status > f", "set -- rm x"):
+            with self.subTest(command=command):
+                _, out = self.run_hook([user("x"), tool("Bash", command=command)], reads=reads)
+                self.assertEqual(json.loads(out)["decision"], "block")
+        _, out = self.run_hook([user("x"), tool("Bash", command="acme jobs status")])
+        self.assertEqual(json.loads(out)["decision"], "block")
 
     def test_a_shell_command_with_no_text_passes(self):
         self.passes([user("measure"), tool("Bash", command="")])

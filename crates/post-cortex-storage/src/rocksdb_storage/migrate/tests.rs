@@ -212,7 +212,7 @@ async fn the_0_5_0_fixture_migrates_and_reads_back() {
         let storage = &storage;
         async move {
             storage
-                .check_freshness(entry, b"file-hash")
+                .check_freshness_semantic(entry, b"file-hash", None, None)
                 .await
                 .unwrap()
                 .status

@@ -5,12 +5,8 @@
 
 use clap::{Parser, Subcommand};
 
-/// The `pcx` version.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 #[derive(Parser)]
 #[command(name = "pcx")]
-#[command(version = VERSION)]
 #[command(about = "Post-Cortex - Intelligent conversation memory system")]
 #[command(
     long_about = "Post-Cortex unified MCP server supporting stdio and SSE transports.\n\n\

@@ -10,6 +10,10 @@
 //! twice, a preview pass that refuses a broken archive or another model's
 //! vectors before anything is written, then the write pass. An archive that
 //! arrives in pieces is spooled to a temporary file first ([`ArchiveSpool`]).
+//!
+//! On a running instance every export and import is a transfer job
+//! (docs/memory.md, transfer jobs; `jobs`): run one at a time, to its end
+//! whatever happens to the call that started it.
 
 use crate::capabilities::derived::DerivedQueue;
 use crate::pipeline::Embed;
@@ -17,7 +21,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use post_cortex_core::archive::{
-    EmbeddingModelInfo, ExportOptions, ExportScope, ImportOptions, ImportResult,
+    EmbeddingModelInfo, ExportOptions, ExportScope, ImportOptions, ImportPreview, ImportResult,
+    Progress, TransferState,
 };
 use post_cortex_ports::storage::Stores;
 use post_cortex_ports::{ArchiveCodec, EmbeddingEngine, SearchIndex};
@@ -30,6 +35,7 @@ use crate::memory_system::MemoryRuntime;
 mod convert;
 mod export;
 mod import;
+mod jobs;
 mod merge;
 mod model;
 mod parts;
@@ -37,7 +43,6 @@ mod preview;
 mod spool;
 
 pub use export::ExportPlan;
-pub use preview::{CardHead, CardHeads, ConflictResolution, ImportConflict, ImportPreview};
 pub use spool::{ArchiveFile, ArchiveSpool};
 
 use parts::PartReader;
@@ -90,6 +95,33 @@ pub enum TransferError {
     /// The codec's thread failed.
     #[error("archive task failed: {0}")]
     Task(#[from] tokio::task::JoinError),
+    /// No transfer job of this id is kept for the caller.
+    #[error("transfer job {0} not found")]
+    JobNotFound(Uuid),
+    /// No staged import of this id is kept for the caller (never uploaded,
+    /// imported, or kept past its hour).
+    #[error("staged import {0} not found; upload the archive again")]
+    StagedNotFound(Uuid),
+    /// The staged import was already started as a job.
+    #[error("staged import {staged} is already imported by job {job}")]
+    AlreadyStarted {
+        /// The staged import.
+        staged: Uuid,
+        /// Its job.
+        job: Uuid,
+    },
+    /// The job is no done export.
+    #[error("transfer job {0} is no done export")]
+    NotExported(Uuid),
+    /// The done export's file is no longer kept.
+    #[error("the file of export {0} is no longer kept; start the export again")]
+    ExportGone(Uuid),
+    /// The job failed: its error.
+    #[error("the transfer failed: {0}")]
+    Failed(String),
+    /// The instance's transfer worker is no longer running.
+    #[error("the instance takes no transfer job; start it again")]
+    Stopped,
 }
 
 fn describe_failed(failed: &[(Uuid, post_cortex_ports::PortError)]) -> String {
@@ -108,12 +140,15 @@ pub struct Transfer {
     engine: Option<Arc<dyn EmbeddingEngine>>,
     /// Embeds the imported documents' latest versions.
     derived: DerivedQueue,
+    /// The instance's transfer jobs.
+    jobs: jobs::Jobs,
 }
 
 impl Transfer {
     /// Transfer over `ports`: every store, the index and the archive codec
-    /// it reads and writes archives through, and the engine whose model
-    /// exports record.
+    /// it reads and writes archives through, the engine whose model
+    /// exports record, and the store of its jobs, whose worker starts here
+    /// (inside a Tokio runtime).
     pub(crate) fn new(rt: Arc<MemoryRuntime>, ports: &MemoryPorts, derived: DerivedQueue) -> Self {
         Self {
             rt,
@@ -124,6 +159,7 @@ impl Transfer {
             },
             engine: ports.engine.clone(),
             derived,
+            jobs: jobs::Jobs::start(Arc::clone(&ports.transfers)),
         }
     }
 
@@ -145,9 +181,10 @@ impl Transfer {
         options
     }
 
-    /// Plan the export of `scope` in the `pcx export` format: its counts
-    /// (the first pass). Session writes still queued in memory are written
-    /// first, so the archive holds them. [`ExportPlan::write`] writes it.
+    /// Plan the export of `scope` in the `pcx export` format by the release
+    /// `release` (the caller's binary's): its counts (the first pass).
+    /// Session writes still queued in memory are written first, so the
+    /// archive holds them. [`ExportPlan::write`] writes it.
     ///
     /// # Errors
     /// A session or workspace of the scope does not exist, or storage
@@ -155,22 +192,41 @@ impl Transfer {
     pub async fn plan_export(
         &self,
         scope: ExportScope,
+        options: ExportOptions,
+        release: &str,
+    ) -> Result<ExportPlan, TransferError> {
+        self.plan(scope, options, release, &|_| {}).await
+    }
+
+    /// [`Self::plan_export`], telling `report` how many sessions are
+    /// counted.
+    async fn plan(
+        &self,
+        scope: ExportScope,
         mut options: ExportOptions,
+        release: &str,
+        report: &(dyn Fn(TransferState) + Send + Sync),
     ) -> Result<ExportPlan, TransferError> {
         // The archive records the model its vectors were embedded with.
         if options.embedding_model.is_none() {
             options.embedding_model = self.model();
         }
-        if let ExportScope::Workspace(id) = &scope
-            && self.rt.workspace_manager.get_workspace(id).is_none()
-        {
-            return Err(TransferError::WorkspaceNotFound(*id));
-        }
+        self.check_scope(&scope)?;
         let unwritten = self.rt.persister.flush_all(FLUSH_LIMIT).await;
         if unwritten > 0 {
             warn!("Export: {unwritten} session(s) with changes not yet written");
         }
-        export::plan(&self.ports, &scope, options).await
+        export::plan(&self.ports, &scope, options, release, report).await
+    }
+
+    /// Whether `scope` can be exported: its workspace exists.
+    fn check_scope(&self, scope: &ExportScope) -> Result<(), TransferError> {
+        match scope {
+            ExportScope::Workspace(id) if self.rt.workspace_manager.get_workspace(id).is_none() => {
+                Err(TransferError::WorkspaceNotFound(*id))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// A spool for an archive that arrives in pieces, at most the
@@ -238,6 +294,17 @@ impl Transfer {
         archive: &ArchiveFile,
         options: ImportOptions,
     ) -> Result<(ImportPreview, ImportResult), TransferError> {
+        self.import_reporting(archive, options, &|_| {}).await
+    }
+
+    /// [`Self::import`], telling `report` how many sessions are written,
+    /// then that memory is brought in step.
+    async fn import_reporting(
+        &self,
+        archive: &ArchiveFile,
+        options: ImportOptions,
+        report: &(dyn Fn(TransferState) + Send + Sync),
+    ) -> Result<(ImportPreview, ImportResult), TransferError> {
         let options = self.with_model(options);
         let scan = self.scan(archive, &options).await?;
         if let Some(why) = model::mismatch(&scan.vectors, options.embedding_model.as_ref()) {
@@ -247,7 +314,11 @@ impl Transfer {
         // Queued writes of a session imported over must not land after it.
         self.rt.persister.flush_all(FLUSH_LIMIT).await;
         let parts = PartReader::start(Arc::clone(&self.ports.codec), archive)?;
-        let result = import::import(&self.ports, parts, &options).await?;
+        let total = scan.preview.sessions;
+        report(TransferState::Writing(Progress { done: 0, total }));
+        let written = |done| report(TransferState::Writing(Progress { done, total }));
+        let result = import::import(&self.ports, parts, &options, &written).await?;
+        report(TransferState::Settling);
 
         let stored_workspaces = self.ports.stores.workspaces.list_workspaces().await?;
         for stored in stored_workspaces {

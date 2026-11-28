@@ -43,7 +43,6 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 /// The file with a project's fixed ids, at its root.
 pub const PINNED_FILE: &str = ".post-cortex.json";
@@ -117,11 +116,9 @@ fn is_scheme(s: &str) -> bool {
 
 /// The first 16 hex of the sha256 of `text`.
 fn sha256_16(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    let mut hex = pcx_module_core::digest::sha256(text.as_bytes());
+    hex.truncate(16);
+    hex
 }
 
 /// `local:<first 16 hex of sha256(root)>`.

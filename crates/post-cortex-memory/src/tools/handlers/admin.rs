@@ -24,17 +24,17 @@ const HINTS: &[FieldHint] = &[FieldHint {
     hint: "",
 }];
 
-pub async fn handle(memory: &Memory, params: Value) -> Outcome {
+pub async fn handle(memory: &Memory, params: Value, version: &str) -> Outcome {
     let req: AdminRequest = arguments(params, HINTS)?;
     let action = req.action.to_lowercase();
     match action.as_str() {
         "health" => {
             let health = memory.admin.health();
             let message = format!(
-                "PCX healthy={} version={} active_sessions={}",
-                health.healthy, health.version, health.active_sessions
+                "PCX healthy={} version={version} active_sessions={}",
+                health.healthy, health.active_sessions
             );
-            reply::with(message, &HealthPayload::from(health))
+            reply::with(message, &HealthPayload::new(health, version))
         }
         "vectorize_session" => {
             let session_id = check::session_id(required_session(&req, &action)?)?;

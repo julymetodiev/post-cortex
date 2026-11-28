@@ -5,6 +5,8 @@
 // approval): asked on the board when it is written, all or nothing, asked
 // again at start when they never were, and approved meanwhile read again.
 
+use std::collections::HashMap;
+
 use super::*;
 use crate::service::engine::test_engine::{
     approved, board, docs, engine, input, read, scope_of, settled,
@@ -179,6 +181,7 @@ fn lister() -> post_cortex_proto::module::WorkflowTemplate {
             description: "What it lists".into(),
             default: "tasks".into(),
             pattern: "[a-z ]{1,32}".into(),
+            optional: false,
         }],
     }
 }
@@ -202,7 +205,7 @@ async fn a_template_installed_is_a_new_workflow_whose_grants_are_asked_for() {
 
     let values = [("what".to_string(), "open tasks".to_string())].into();
     let kept = engine
-        .install(&ana, &workflows, "board", "lister", &values)
+        .install(&ana, &workflows, ("board", "lister"), &values, false)
         .await
         .unwrap();
     assert_eq!(kept.data.name, "lister");
@@ -216,7 +219,7 @@ async fn a_template_installed_is_a_new_workflow_whose_grants_are_asked_for() {
     assert_eq!(listed[0].installed, "lister");
 
     let again = engine
-        .install(&ana, &workflows, "board", "lister", &values)
+        .install(&ana, &workflows, ("board", "lister"), &values, false)
         .await
         .unwrap_err();
     assert_eq!(
@@ -225,10 +228,95 @@ async fn a_template_installed_is_a_new_workflow_whose_grants_are_asked_for() {
         "installed once under its name"
     );
     let none = engine
-        .install(&ana, &workflows, "discord", "lister", &values)
+        .install(&ana, &workflows, ("discord", "lister"), &values, false)
         .await
         .unwrap_err();
     assert_eq!(none.kind, ModuleErrorKind::NotFound);
+}
+
+/// A newer template shipped: the installed workflow is listed outdated with
+/// its values, and an update makes it a new version of the same workflow
+/// with them, what a person approved kept when its grants did not change
+/// (owner 2026-11-20: fern-comment had to be deleted and installed again).
+#[tokio::test]
+async fn an_installed_workflow_takes_a_newer_template_with_its_values() {
+    let docs = docs();
+    let board = board(3);
+    board.templates.lock().push(("board".to_string(), lister()));
+    let engine = engine(&docs, board.clone());
+    let workflows = crate::adapters::DocumentWorkflows::new(docs.clone());
+    let ana = scope_of("ana", None);
+    let service = Service::new(&workflows, engine.ports.tools.as_ref());
+
+    let nothing = engine
+        .install(&ana, &workflows, ("board", "lister"), &HashMap::new(), true)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (nothing.kind, nothing.field.as_deref()),
+        (ModuleErrorKind::NotFound, Some("template")),
+        "an update needs one installed"
+    );
+
+    let values = [("what".to_string(), "open tasks".to_string())].into();
+    let first = engine
+        .install(&ana, &workflows, ("board", "lister"), &values, false)
+        .await
+        .unwrap();
+    let origin = first.data.origin.clone().unwrap();
+    assert_eq!(
+        (origin.module.as_str(), origin.template.as_str()),
+        ("board", "lister")
+    );
+    assert_eq!(
+        origin.values.get("what").map(String::as_str),
+        Some("open tasks")
+    );
+    engine.decided(&approved("ana")).await.unwrap();
+    let listed = service.templates(&ana, "board").await.unwrap();
+    assert!(!listed[0].outdated, "the template it was made from");
+
+    let mut newer = lister();
+    newer.workflow = newer.workflow.replace("Lists ${what}", "Shows ${what}");
+    *board.templates.lock() = vec![("board".to_string(), newer)];
+    let listed = service.templates(&ana, "board").await.unwrap();
+    assert!(listed[0].outdated, "the module ships a newer one");
+    assert_eq!(
+        listed[0].values.get("what").map(String::as_str),
+        Some("open tasks")
+    );
+
+    let updated = engine
+        .install(&ana, &workflows, ("board", "lister"), &HashMap::new(), true)
+        .await
+        .unwrap();
+    assert_eq!(updated.id, first.id, "the same workflow");
+    assert!(updated.version > first.version);
+    assert_eq!(
+        updated.data.description, "Shows open tasks",
+        "its values kept"
+    );
+    assert_eq!(
+        updated.data.approved.as_ref().unwrap().approved_by,
+        "ana",
+        "its grants did not change: not asked again"
+    );
+    assert_eq!(board.paths(), [ADD, DECIDE]);
+    let listed = service.templates(&ana, "board").await.unwrap();
+    assert!(!listed[0].outdated);
+
+    let mut by_hand = updated.data.clone();
+    by_hand.description = "Mine".into();
+    by_hand.origin = None;
+    let edited = engine
+        .update(&ana, &workflows, &updated.id, updated.version, &by_hand)
+        .await
+        .unwrap();
+    assert_eq!(
+        edited.data.origin.map(|o| o.template),
+        Some("lister".to_string()),
+        "an author's change keeps its origin"
+    );
 }
 
 /// Mail's `Send`, of effect `external`, as the host lists it.

@@ -16,7 +16,7 @@ use tonic::{Request, Response, Status};
 
 use crate::adapters::SystemClock;
 use crate::domain;
-use crate::module::{Shared, running};
+use crate::module::Shared;
 use crate::service::Service;
 
 /// The service's handlers.
@@ -32,7 +32,7 @@ impl Scheduler for Handlers {
         request: Request<AddJobRequest>,
     ) -> Result<Response<JobRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let runner = running(&self.shared)?;
+        let runner = self.shared.get()?;
         let workspace = runner.asked_from(&scope)?;
         let docs = HostDocuments::new(runner.channel(), &scope, &workspace);
         let added = Service::new(&docs, &SystemClock)
@@ -46,7 +46,7 @@ impl Scheduler for Handlers {
         request: Request<UpdateJobRequest>,
     ) -> Result<Response<JobRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let runner = running(&self.shared)?;
+        let runner = self.shared.get()?;
         let workspace = runner.asked_from(&scope)?;
         let docs = HostDocuments::new(runner.channel(), &scope, &workspace);
         let changed = Service::new(&docs, &SystemClock)
@@ -60,7 +60,7 @@ impl Scheduler for Handlers {
         request: Request<ListJobsRequest>,
     ) -> Result<Response<JobList>, Status> {
         let scope = Scope::of(&request)?;
-        let runner = running(&self.shared)?;
+        let runner = self.shared.get()?;
         let workspace = runner.asked_from(&scope)?;
         let docs = HostDocuments::new(runner.channel(), &scope, &workspace);
         Ok(Response::new(
@@ -73,7 +73,7 @@ impl Scheduler for Handlers {
         request: Request<JobRequest>,
     ) -> Result<Response<RemoveJobResponse>, Status> {
         let scope = Scope::of(&request)?;
-        let runner = running(&self.shared)?;
+        let runner = self.shared.get()?;
         let workspace = runner.asked_from(&scope)?;
         let docs = HostDocuments::new(runner.channel(), &scope, &workspace);
         Service::new(&docs, &SystemClock)
@@ -84,7 +84,7 @@ impl Scheduler for Handlers {
 
     async fn run_job(&self, request: Request<JobRequest>) -> Result<Response<RunRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let runner = running(&self.shared)?;
+        let runner = self.shared.get()?;
         let workspace = runner.asked_from(&scope)?;
         Ok(Response::new(
             runner.run_now(&workspace, &request.into_inner().id).await?,
@@ -96,7 +96,7 @@ impl Scheduler for Handlers {
         request: Request<ListRunsRequest>,
     ) -> Result<Response<RunList>, Status> {
         let scope = Scope::of(&request)?;
-        let runner = running(&self.shared)?;
+        let runner = self.shared.get()?;
         let workspace = runner.asked_from(&scope)?;
         let docs = HostDocuments::new(runner.channel(), &scope, &workspace);
         let request = request.into_inner();
@@ -111,7 +111,7 @@ impl Scheduler for Handlers {
         &self,
         request: Request<JobHealthRequest>,
     ) -> Result<Response<JobHealthAnswer>, Status> {
-        let runner = running(&self.shared)?;
+        let runner = self.shared.get()?;
         let stands = runner.health(&request.into_inner().name).await?;
         let health = match stands {
             domain::Health::Ok => Health::Ok,

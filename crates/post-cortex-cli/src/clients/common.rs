@@ -270,3 +270,29 @@ pub fn install_skill(dir: &Path, ctx: &SetupContext) -> Result<Vec<String>, Stri
 
 #[cfg(test)]
 mod tests;
+
+/// What the clients' tests share.
+#[cfg(test)]
+pub mod support {
+    use super::*;
+
+    /// A project's setup at `dir` for the local daemon, capturing turns
+    /// with `capture`.
+    pub fn test_ctx(dir: &std::path::Path, capture: bool) -> SetupContext {
+        SetupContext {
+            project_dir: dir.to_path_buf(),
+            session_id: "S1".into(),
+            workspace_id: "W1".into(),
+            daemon_url: "http://127.0.0.1:3737".into(),
+            capture,
+            profile: "self".into(),
+            remote: false,
+            global: false,
+        }
+    }
+
+    /// The JSON file at `path`.
+    pub fn read_json(path: &std::path::Path) -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+}

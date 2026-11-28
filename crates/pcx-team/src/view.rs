@@ -10,7 +10,7 @@
 //! person's: the view's RPCs are the person-only ones.
 
 use pcx_module_api::view::build::{
-    action, asking, bar, dialog, fields, group, lines, node, source, stack, text,
+    action, asking, bar, column as shown, dialog, fields, group, lines, node, source, stack, text,
 };
 use pcx_module_api::view::{Body, Chat, Column, Component, Format, List, Table, View, component};
 use serde_json::{Value, json as value};
@@ -21,14 +21,6 @@ use crate::specs::path;
 
 fn column(field: &str, label: &str) -> Column {
     shown(field, label, Format::Text)
-}
-
-fn shown(field: &str, label: &str, format: Format) -> Column {
-    Column {
-        field: field.to_string(),
-        label: label.to_string(),
-        format: format.into(),
-    }
 }
 
 /// The values of an enum in a form, as the canonical proto JSON names
@@ -290,7 +282,7 @@ mod tests {
     /// The view fits the module's RPCs, as the host checks it at load.
     #[test]
     fn the_view_fits_the_rpcs() {
-        let module = crate::TeamModule::new();
+        let module = crate::TeamModule::new("0.0.0");
         pcx_module_api::view::check(module.manifest()).unwrap();
         assert_eq!(views().len(), 1);
     }

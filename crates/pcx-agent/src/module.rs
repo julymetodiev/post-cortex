@@ -8,11 +8,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_module_api::agent::{TurnEnd, TurnEvent, TurnRequest, Turns};
 use pcx_module_api::{
-    API_VERSION, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind, ModuleHost,
-    ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Event, HostContext, Manifest, Module, ModuleError, ModuleHost, ModuleKind,
+    Outcome, Scope, Slot,
 };
 use post_cortex_proto::agent::AgentConfig;
 use tokio::sync::mpsc;
@@ -83,20 +82,14 @@ struct Running {
 }
 
 /// The agent's turns, once it runs.
-#[derive(Default)]
 struct AgentTurns {
-    running: Mutex<Option<Running>>,
+    running: Slot<Running>,
 }
 
 #[async_trait]
 impl Turns for AgentTurns {
     async fn models(&self) -> Result<Vec<ModelInfo>, ModuleError> {
-        let running = self.running.lock().clone().ok_or_else(|| {
-            ModuleError::new(
-                ModuleErrorKind::FailedPrecondition,
-                "the agent has not started",
-            )
-        })?;
+        let running = self.running.get()?;
         Ok(running.host.model().await?.models())
     }
 
@@ -106,12 +99,7 @@ impl Turns for AgentTurns {
         request: &TurnRequest,
         events: &mpsc::Sender<TurnEvent>,
     ) -> Result<TurnEnd, ModuleError> {
-        let running = self.running.lock().clone().ok_or_else(|| {
-            ModuleError::new(
-                ModuleErrorKind::FailedPrecondition,
-                "the agent has not started",
-            )
-        })?;
+        let running = self.running.get()?;
         // A turn's calls and events are its session's (memory captures
         // the turn in it).
         let scope = &Scope {
@@ -151,13 +139,14 @@ impl AgentModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Runs turns: the model and the tools a turn may use.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Agent.into(),
                 descriptors: post_cortex_proto::AGENT_DESCRIPTOR_SET.to_vec(),
@@ -165,14 +154,10 @@ impl AgentModule {
                 uses: USES.iter().map(|m| (*m).to_string()).collect(),
                 ..Manifest::default()
             },
-            turns: Arc::new(AgentTurns::default()),
+            turns: Arc::new(AgentTurns {
+                running: Slot::new(MODULE_ID),
+            }),
         }
-    }
-}
-
-impl Default for AgentModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -190,7 +175,7 @@ impl Module for AgentModule {
             max_tokens: or_count(config.max_tokens, DEFAULT_MAX_TOKENS),
             max_steps: or_count(config.max_steps, DEFAULT_MAX_STEPS),
         };
-        *self.turns.running.lock() = Some(Running {
+        self.turns.running.put(Running {
             host: ctx.host,
             channel: ctx.channel,
             settings,
@@ -202,15 +187,8 @@ impl Module for AgentModule {
         Ok(Outcome::default())
     }
 
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("the agent serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        *self.turns.running.lock() = None;
+        self.turns.running.clear();
         Ok(())
     }
 

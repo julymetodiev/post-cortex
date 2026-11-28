@@ -6,6 +6,7 @@
 //! vectorized ids follow the changes. After every save the loaded session
 //! has exactly the saved snapshot's graph.
 
+use crate::conformance::{Case, CaseError};
 use crate::storage::{SessionChanges, Stores};
 use post_cortex_core::core::context_update::ContextUpdate;
 use post_cortex_core::session::active_session::ActiveSession;
@@ -31,23 +32,19 @@ fn edges(session: &ActiveSession) -> Vec<(String, String)> {
 }
 
 /// `session` as stored now equals `session` in memory: graph and records.
-async fn assert_stored(stores: &Stores, session: &ActiveSession) {
-    let loaded = stores
-        .sessions
-        .load_session(session.id())
-        .await
-        .unwrap()
-        .session;
+async fn assert_stored(stores: &Stores, session: &ActiveSession) -> Case {
+    let loaded = stores.sessions.load_session(session.id()).await?.session;
     assert_eq!(
         graph_view(loaded.entity_graph()),
         graph_view(session.entity_graph())
     );
     let ids = |s: &ActiveSession| s.records().iter().map(|u| u.id).collect::<Vec<_>>();
     assert_eq!(ids(&loaded), ids(session));
+    Ok(())
 }
 
 /// A stored session with A -> B, B -> C and A -> C in its graph.
-async fn chain(stores: &Stores) -> ActiveSession {
+async fn chain(stores: &Stores) -> Result<ActiveSession, CaseError> {
     let mut session = ActiveSession::new(Uuid::new_v4(), None, None, at(0));
     session.apply_record(record(1, "ab", &["A", "B"]));
     session.apply_record(record(2, "bc", &["B", "C"]));
@@ -55,15 +52,14 @@ async fn chain(stores: &Stores) -> ActiveSession {
     stores
         .sessions
         .save_session(&session, SessionChanges::everything(&session, &[]))
-        .await
-        .unwrap();
-    session
+        .await?;
+    Ok(session)
 }
 
 /// A save carrying new records writes the entities and edges they name
 /// (counts and times of known ones included) and the records' rows.
-pub async fn a_record_save_writes_what_the_records_name(stores: &Stores) {
-    let mut session = chain(stores).await;
+pub async fn a_record_save_writes_what_the_records_name(stores: &Stores) -> Case {
+    let mut session = chain(stores).await?;
     let bd = ContextUpdate::clone(&session.apply_record(record(4, "bd", &["B", "D"])));
     let de = ContextUpdate::clone(&session.apply_record(record(5, "de", &["D", "E"])));
     stores
@@ -75,16 +71,16 @@ pub async fn a_record_save_writes_what_the_records_name(stores: &Stores) {
                 ..Default::default()
             },
         )
-        .await
-        .unwrap();
-    assert_stored(stores, &session).await;
+        .await?;
+    assert_stored(stores, &session).await?;
     assert_eq!(names(&session), ["A", "B", "C", "D", "E"]);
+    Ok(())
 }
 
 /// A whole-graph save replaces the stored graph: an entity deleted (and
 /// its edges with it) or merged into another is gone after a load.
-pub async fn a_whole_graph_save_replaces_the_stored_graph(stores: &Stores) {
-    let mut session = chain(stores).await;
+pub async fn a_whole_graph_save_replaces_the_stored_graph(stores: &Stores) -> Case {
+    let mut session = chain(stores).await?;
     session.entity_graph_mut().remove_entity("B");
     let whole = SessionChanges {
         whole_graph: true,
@@ -93,37 +89,31 @@ pub async fn a_whole_graph_save_replaces_the_stored_graph(stores: &Stores) {
     stores
         .sessions
         .save_session(&session, whole.clone())
-        .await
-        .unwrap();
-    assert_stored(stores, &session).await;
+        .await?;
+    assert_stored(stores, &session).await?;
     assert_eq!(names(&session), ["A", "C"]);
     assert_eq!(edges(&session), [("A".to_string(), "C".to_string())]);
 
     assert!(session.entity_graph_mut().merge_entities("C", "A"));
-    stores.sessions.save_session(&session, whole).await.unwrap();
-    assert_stored(stores, &session).await;
+    stores.sessions.save_session(&session, whole).await?;
+    assert_stored(stores, &session).await?;
     assert_eq!(names(&session), ["A"]);
+    Ok(())
 }
 
 /// A save stores the snapshot's graph: entities and edges the snapshot
 /// lost (its records were removed and the graph rebuilt) are gone after a
 /// load, and so are the removed records.
-pub async fn a_save_drops_what_the_snapshot_lost(stores: &Stores) {
+pub async fn a_save_drops_what_the_snapshot_lost(stores: &Stores) -> Case {
     let mut session = ActiveSession::new(Uuid::new_v4(), None, None, at(0));
     session.apply_record(record(1, "ab", &["A", "B"]));
     let bc = session.apply_record(record(2, "bc", &["B", "C"])).id;
     stores
         .sessions
         .save_session(&session, SessionChanges::everything(&session, &[]))
-        .await
-        .unwrap();
+        .await?;
     // A load first, as a running system does before it changes a session.
-    let mut session = stores
-        .sessions
-        .load_session(session.id())
-        .await
-        .unwrap()
-        .session;
+    let mut session = stores.sessions.load_session(session.id()).await?.session;
     assert_eq!(names(&session), ["A", "B", "C"]);
 
     let removed = session.remove_records(&[bc]);
@@ -138,16 +128,16 @@ pub async fn a_save_drops_what_the_snapshot_lost(stores: &Stores) {
                 ..Default::default()
             },
         )
-        .await
-        .unwrap();
-    assert_stored(stores, &session).await;
+        .await?;
+    assert_stored(stores, &session).await?;
     assert_eq!(names(&session), ["A", "B"]);
     assert_eq!(edges(&session), [("A".to_string(), "B".to_string())]);
+    Ok(())
 }
 
 /// The embedded record ids follow the additions and removals of each save.
-pub async fn vectorized_ids_follow_the_changes(stores: &Stores) {
-    let session = chain(stores).await;
+pub async fn vectorized_ids_follow_the_changes(stores: &Stores) -> Case {
+    let session = chain(stores).await?;
     let ids: Vec<Uuid> = session.records().iter().map(|u| u.id).collect();
     let save = |vectorized: Vec<Uuid>, unvectorized: Vec<Uuid>| {
         let session = session.clone();
@@ -162,24 +152,19 @@ pub async fn vectorized_ids_follow_the_changes(stores: &Stores) {
                         ..Default::default()
                     },
                 )
-                .await
-                .unwrap();
-            let mut stored = stores
-                .sessions
-                .load_session(session.id())
-                .await
-                .unwrap()
-                .vectorized;
+                .await?;
+            let mut stored = stores.sessions.load_session(session.id()).await?.vectorized;
             stored.sort();
-            stored
+            Ok::<_, CaseError>(stored)
         }
     };
     let mut both = vec![ids[0], ids[1]];
     both.sort();
-    assert_eq!(save(vec![ids[0], ids[1]], vec![]).await, both);
-    assert_eq!(save(vec![ids[2]], vec![ids[0]]).await, {
+    assert_eq!(save(vec![ids[0], ids[1]], vec![]).await?, both);
+    assert_eq!(save(vec![ids[2]], vec![ids[0]]).await?, {
         let mut v = vec![ids[1], ids[2]];
         v.sort();
         v
     });
+    Ok(())
 }

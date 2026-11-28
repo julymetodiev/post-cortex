@@ -9,7 +9,7 @@ use pcx_module_api::ModuleError;
 use pcx_team::Act;
 use post_cortex_proto::board::MoveTaskRequest;
 
-use crate::domain::{self, Kind};
+use crate::domain::{self, Kind, OnTask};
 use crate::ports::BoardEvent;
 use crate::service::{Placed, Service, broken, by_id, named, on_board, placed, with};
 
@@ -40,7 +40,13 @@ impl Service<'_> {
         let note = to
             .note
             .as_deref()
-            .map(|n| domain::comment(id, n, None, Vec::new()).map(|c| (c, n.trim())))
+            .map(|n| {
+                let on = OnTask {
+                    task: id,
+                    board: &current.data.board,
+                };
+                domain::comment(on, n, None, Vec::new()).map(|c| (c, n.trim()))
+            })
             .transpose()
             .map_err(broken)?;
         let tasks = self.board_tasks(&board.document.id).await?;
@@ -79,7 +85,7 @@ impl Service<'_> {
             self.create(Kind::Comment, &comment, text).await?;
         }
         let tasks = with(tasks, &moved);
-        let talk = self.talk(Some(id)).await?;
+        let talk = self.talk(id).await?;
         Ok(placed(&board.data, moved, &tasks, &talk))
     }
 }

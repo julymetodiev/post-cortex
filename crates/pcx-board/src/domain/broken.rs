@@ -33,6 +33,8 @@ pub enum Broken {
     },
     /// A field that must say something is empty.
     Empty(&'static str),
+    /// An amended text on an answer that is no approval.
+    AmendedOnlyApproving,
     /// A task names itself as its plan, a task it waits on, or the task it
     /// goes before.
     SelfLink,
@@ -75,6 +77,11 @@ pub enum Broken {
         /// The tasks it begins.
         tasks: Vec<String>,
     },
+    /// Only the workflow module's decision names the run that asks it.
+    RunOfNoWorkflow {
+        /// The module that asked it, as the host names it; empty: none.
+        caller: String,
+    },
 }
 
 impl fmt::Display for Broken {
@@ -98,6 +105,9 @@ impl fmt::Display for Broken {
                 write!(f, "only {decider}, who made the decision, withdraws it")
             }
             Self::Empty(field) => write!(f, "{field} says nothing"),
+            Self::AmendedOnlyApproving => {
+                f.write_str("only an approval amends what a decision decided")
+            }
             Self::SelfLink => f.write_str("a task does not name itself"),
             Self::NotOnBoard { task } => write!(f, "task {task} is not on the board"),
             Self::Nested { plan } => {
@@ -125,6 +135,15 @@ impl fmt::Display for Broken {
                 "{short} begins more than one task's id ({}): name more of it",
                 tasks.join(", ")
             ),
+            Self::RunOfNoWorkflow { caller } => match caller.as_str() {
+                "" => f.write_str(
+                    "only a workflow's run names itself on a decision, and no module asks this one",
+                ),
+                caller => write!(
+                    f,
+                    "only a workflow's run names itself on a decision, and module {caller} asks this one"
+                ),
+            },
         }
     }
 }

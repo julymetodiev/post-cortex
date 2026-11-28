@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use post_cortex_core::redact::Redactor;
 use post_cortex_ports::Stores;
-use post_cortex_ports::{ArchiveCodec, BlobStore, EmbeddingEngine, Reranker, SearchIndex};
+use post_cortex_ports::{
+    ArchiveCodec, BlobStore, EmbeddingEngine, Reranker, SearchIndex, TransferStore,
+};
 
 use crate::memory_system::{MemoryRuntime, SystemConfig};
 use crate::pipeline::{Pipeline, PipelineConfig};
@@ -60,10 +62,7 @@ pub use scope::{ScopeError, Target};
 pub use search::{Found, Search, SearchError, SearchScope};
 pub use sessions::{SessionError, Sessions};
 pub use telling::{FileTelling, Moment, Telling};
-pub use transfer::{
-    ArchiveFile, ArchivePorts, ArchiveSpool, CardHead, CardHeads, ConflictResolution, ExportPlan,
-    ImportConflict, ImportPreview, Transfer, TransferError,
-};
+pub use transfer::{ArchiveFile, ArchivePorts, ArchiveSpool, ExportPlan, Transfer, TransferError};
 pub use views::{
     AUTHOR_SCAN, ActivityEvent, ActivityKind, ActivityStream, Compaction, ContextQuery,
     ContextResponse, DEFAULT_HITS, DEFAULT_IMPORTANCE_LIMIT, DEFAULT_INSIGHTS_LIMIT,
@@ -115,6 +114,9 @@ pub struct MemoryPorts {
     /// The blob store (W24); none: this instance keeps no blobs, and a
     /// document that names one is refused.
     pub blobs: Option<Arc<dyn BlobStore>>,
+    /// The store of the instance's transfer jobs and their files
+    /// (docs/memory.md, transfer jobs).
+    pub transfers: Arc<dyn TransferStore>,
 }
 
 /// Every capability service of one memory instance (see the module docs).
@@ -155,7 +157,7 @@ pub struct Memory {
     pub events: Events,
     /// Source references and staleness.
     pub freshness: Freshness,
-    /// Export and import.
+    /// Export and import, as transfer jobs.
     pub transfer: Transfer,
     /// Health, vectorization, flush.
     pub admin: Admin,

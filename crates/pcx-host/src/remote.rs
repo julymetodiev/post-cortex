@@ -10,9 +10,7 @@
 
 use async_trait::async_trait;
 use pcx_module_api::grpc::GrpcChannel;
-use pcx_module_api::{
-    Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind, Outcome, Resource, Scope,
-};
+use pcx_module_api::{HostContext, Manifest, Module, ModuleError, ModuleErrorKind, Resource};
 
 /// A module whose services run elsewhere.
 pub struct RemoteModule {
@@ -55,10 +53,6 @@ impl Module for RemoteModule {
     /// Its services, where it runs.
     fn services(&self) -> Option<GrpcChannel> {
         Some(self.channel.clone())
-    }
-
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
     }
 
     async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {

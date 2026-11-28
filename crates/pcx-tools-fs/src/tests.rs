@@ -68,10 +68,11 @@ async fn fixture(with_sandbox: bool) -> Fixture {
         deny: Vec::new(),
         local_only: false,
     };
-    let mut modules: Vec<Arc<dyn Module>> = vec![Arc::new(FsModule::new())];
+    let mut modules: Vec<Arc<dyn Module>> = vec![Arc::new(FsModule::new("0.0.0"))];
     let scratch = tempfile::tempdir().unwrap();
     if with_sandbox {
         modules.push(Arc::new(SandboxModule::new(
+            "0.0.0",
             Launcher::platform(None).unwrap(),
             scratch.path(),
         )));

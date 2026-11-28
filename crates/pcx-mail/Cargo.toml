@@ -1,6 +1,6 @@
 [package]
 name = "pcx-mail"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "mail", "smtp", "email"]
 categories = ["email"]
 documentation = "https://docs.rs/pcx-mail"
 
-[[bin]]
-name = "pcx-mail"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true
@@ -31,6 +28,8 @@ tokio-util.workspace = true
 tracing.workspace = true
 chrono.workspace = true
 lettre.workspace = true
+# A message's id.
+uuid.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 # A template's values: pbjson's Struct, which has the JSON mapping.

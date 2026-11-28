@@ -9,13 +9,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_module_api::AgentAuthor;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::sandbox::Sandbox;
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleHost, ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
+    ModuleHost, ModuleKind,
 };
 use post_cortex_proto::tools_shell::ShellConfig;
 use post_cortex_proto::tools_shell::shell_server::ShellServer;
@@ -46,20 +45,7 @@ impl Started {
 
 /// The started module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Arc<Started>>>>;
-
-/// The started module of `shared`.
-///
-/// # Errors
-/// `FailedPrecondition` before it starts.
-pub fn started(shared: &Shared) -> Result<Arc<Started>, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::FailedPrecondition,
-            "tools-shell has not started",
-        )
-    })
-}
+pub type Shared = pcx_module_api::Slot<Arc<Started>>;
 
 /// The `tools-shell` module.
 pub struct ShellModule {
@@ -72,14 +58,15 @@ impl ShellModule {
     pub const ID: &'static str = "tools-shell";
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Runs commands and long-running tmux sessions in its sandbox."
                     .to_string(),
                 id: Self::ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::Filesystem.into(), Capability::Spawn.into()],
@@ -89,14 +76,8 @@ impl ShellModule {
                 rpcs: specs::rpcs(),
                 ..Manifest::default()
             },
-            started: Shared::default(),
+            started: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for ShellModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -109,7 +90,7 @@ impl Module for ShellModule {
     async fn start(&self, ctx: HostContext) -> Result<(), ModuleError> {
         let config: ShellConfig = ctx.config()?;
         let env = variables(config.env)?;
-        *self.started.lock() = Some(Arc::new(Started {
+        self.started.put(Arc::new(Started {
             host: ctx.host,
             path: Some(config.path).filter(|p| !p.is_empty()),
             env,
@@ -120,27 +101,16 @@ impl Module for ShellModule {
     /// Its `pcx.tools.shell.v1.Shell` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.started),
+            shared: self.started.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(ShellServer::new(
             handlers,
         ))))
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("tools-shell serves no resource {uri}"),
-        ))
-    }
-
     /// End the tmux server, so no session outlives the module.
     async fn stop(&self) -> Result<(), ModuleError> {
-        let Some(started) = self.started.lock().take() else {
+        let Some(started) = self.started.take() else {
             return Ok(());
         };
         let sandbox = started.host.sandbox().await?;

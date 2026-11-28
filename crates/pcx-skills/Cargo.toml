@@ -1,6 +1,6 @@
 [package]
 name = "pcx-skills"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "skills", "prompts", "agents"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-skills"
 
-[[bin]]
-name = "pcx-skills"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true
@@ -34,7 +31,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 pcx-host.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
 
 [lints]

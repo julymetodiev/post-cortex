@@ -12,7 +12,6 @@ use post_cortex_proto::pb::post_cortex_client::PostCortexClient;
 use post_cortex_proto::pb::{
     AssembleContextRequest, ContextContent, EntityInfo, RelationInfo, UpdateContextRequest,
 };
-use tonic::Request;
 
 use crate::ports::Memory;
 
@@ -30,13 +29,6 @@ impl<'a> HostMemory<'a> {
     pub fn new(channel: GrpcChannel, scope: &'a Scope) -> Self {
         Self { channel, scope }
     }
-
-    /// `message` as a request in the call's scope.
-    fn request<T>(&self, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        self.scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
-    }
 }
 
 fn entity(name: &str, entity_type: &str) -> EntityInfo {
@@ -50,7 +42,7 @@ fn entity(name: &str, entity_type: &str) -> EntityInfo {
 impl Memory for HostMemory<'_> {
     async fn recall(&self, session: &str, query: &str) -> Result<(usize, String), ModuleError> {
         let assembled = PostCortexClient::new(self.channel.clone())
-            .assemble_context(self.request(AssembleContextRequest {
+            .assemble_context(self.scope.request(AssembleContextRequest {
                 session_id: session.to_string(),
                 query: query.to_string(),
                 token_budget: RECALL_TOKENS,
@@ -65,7 +57,7 @@ impl Memory for HostMemory<'_> {
         let conversation = format!("conversation {session}");
         let agent = "pcx agent";
         PostCortexClient::new(self.channel.clone())
-            .update_context(self.request(UpdateContextRequest {
+            .update_context(self.scope.request(UpdateContextRequest {
                 session_id: session.to_string(),
                 interaction_type: "qa".to_string(),
                 content: Some(ContextContent {

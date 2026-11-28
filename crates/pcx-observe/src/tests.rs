@@ -94,8 +94,9 @@ async fn a_token_beneath_the_grant_is_read_at_each_call_and_sent_as_a_bearer() {
         },
     )]);
     let modules: Vec<Arc<dyn Module>> = vec![
-        Arc::new(ObserveModule::new()),
+        Arc::new(ObserveModule::new("0.0.0")),
         Arc::new(SandboxModule::new(
+            "0.0.0",
             Launcher::platform(None).unwrap(),
             scratch.path(),
         )),

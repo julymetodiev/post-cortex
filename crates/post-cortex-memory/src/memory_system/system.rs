@@ -90,6 +90,7 @@ impl MemoryRuntime {
             accurate_reranker,
             archive: _,
             blobs: _,
+            transfers: _,
         } = ports;
         let changes = crate::memory_system::ChangeLog::new();
         let persister = SessionPersister::new(sink, changes.clone());

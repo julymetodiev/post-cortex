@@ -153,3 +153,54 @@ async fn a_data_block_is_previewed_over_a_dry_runs_steps() {
     let output = preview.output.unwrap();
     assert!(output.entries.contains_key("violations"));
 }
+
+/// A step's output above 48 KiB is kept as a blob, and the block after it
+/// reads its fields in the same run (owner 2026-11-20: fern's Render answer
+/// failed the next step with `field not found: links`).
+#[tokio::test]
+async fn a_step_output_kept_as_a_blob_is_read_by_the_next_block() {
+    let w = Workflow {
+        name: "many-tasks".into(),
+        graph: Some(post_cortex_proto::workflow::Graph {
+            blocks: vec![
+                manual(),
+                list(),
+                set("last", "x", "steps.list.tasks[19999].id"),
+            ],
+            edges: vec![edge("start", "list", ""), edge("list", "last", "")],
+            output: String::new(),
+        }),
+        output: "steps.last.x".into(),
+        ..workflow()
+    };
+    let docs = docs();
+    kept(&docs, &w).await;
+    let engine = engine(&docs, board(20_000));
+    let run = engine
+        .start(
+            &w.name,
+            &Start::Manual,
+            Fired::default(),
+            &Input::Map(input(1)),
+            None,
+        )
+        .await
+        .unwrap();
+    let ended = settled(&engine, &run.id, false).await;
+    assert_eq!(
+        ended.data.status,
+        i32::from(RunStatus::Succeeded),
+        "{:?}",
+        ended.data.failure
+    );
+    let output =
+        domain::read_value(ended.data.output.as_ref().unwrap(), catalog().messages()).unwrap();
+    assert_eq!(output, Expr::String("t19999".into()));
+    let steps = engine.ports.runs.steps(&ended.id).await.unwrap();
+    let list = steps.iter().find(|s| s.data.block == "list").unwrap();
+    assert!(
+        list.data.output_blob.is_some(),
+        "the list is kept as a blob"
+    );
+    assert!(list.data.output.is_none(), "and not inline");
+}

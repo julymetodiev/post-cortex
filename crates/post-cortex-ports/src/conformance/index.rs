@@ -6,6 +6,7 @@
 //! vector of another dimension is refused. The index under test is empty
 //! and holds [`DIMENSION`]-long vectors.
 
+use crate::conformance::Case;
 use std::collections::HashMap;
 
 use crate::conformance::at;
@@ -55,19 +56,15 @@ fn ids(entries: &[IndexEntry]) -> Vec<String> {
 
 /// Upserting a content again replaces it; the same content id in another
 /// session is its own entry.
-pub async fn upsert_replaces_by_session_and_content(index: &dyn SearchIndex) {
+pub async fn upsert_replaces_by_session_and_content(index: &dyn SearchIndex) -> Case {
     index
         .upsert(vec![
             entry("a", "u1", 1, "first"),
             entry("b", "u1", 2, "other"),
         ])
-        .await
-        .unwrap();
-    index
-        .upsert(vec![entry("a", "u1", 3, "second")])
-        .await
-        .unwrap();
-    let a = index.entries("a", &EntrySelect::All).await.unwrap();
+        .await?;
+    index.upsert(vec![entry("a", "u1", 3, "second")]).await?;
+    let a = index.entries("a", &EntrySelect::All).await?;
     assert_eq!(a.len(), 1);
     assert_eq!(&*a[0].meta.text, "second");
     let expected = normalised(entry("a", "u1", 3, "").vector);
@@ -79,15 +76,16 @@ pub async fn upsert_replaces_by_session_and_content(index: &dyn SearchIndex) {
         "{:?}",
         a[0].vector
     );
-    let stats = index.stats().await.unwrap();
+    let stats = index.stats().await?;
     assert_eq!(stats.entries, 2);
     assert_eq!(stats.per_session.get("a"), Some(&1));
     assert_eq!(stats.dimension, DIMENSION);
+    Ok(())
 }
 
 /// A content id deletes its chunks, in its session only, and reports how
 /// many entries went.
-pub async fn delete_takes_chunks_in_the_session(index: &dyn SearchIndex) {
+pub async fn delete_takes_chunks_in_the_session(index: &dyn SearchIndex) -> Case {
     index
         .upsert(vec![
             entry("a", "u1", 1, "one"),
@@ -96,26 +94,19 @@ pub async fn delete_takes_chunks_in_the_session(index: &dyn SearchIndex) {
             entry("a", "u2", 4, "two"),
             entry("b", "u1", 5, "other"),
         ])
-        .await
-        .unwrap();
+        .await?;
     let gone = index
         .delete("a", &["u1".to_string(), "missing".to_string()])
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(gone, 3);
-    assert_eq!(
-        ids(&index.entries("a", &EntrySelect::All).await.unwrap()),
-        ["u2"]
-    );
-    assert_eq!(
-        ids(&index.entries("b", &EntrySelect::All).await.unwrap()),
-        ["u1"]
-    );
-    assert_eq!(index.delete("a", &[]).await.unwrap(), 0);
+    assert_eq!(ids(&index.entries("a", &EntrySelect::All).await?), ["u2"]);
+    assert_eq!(ids(&index.entries("b", &EntrySelect::All).await?), ["u1"]);
+    assert_eq!(index.delete("a", &[]).await?, 0);
+    Ok(())
 }
 
 /// Entries are selected by content id (with chunks) or by kind.
-pub async fn entries_select_by_content_or_kind(index: &dyn SearchIndex) {
+pub async fn entries_select_by_content_or_kind(index: &dyn SearchIndex) -> Case {
     let mut message = entry("a", "message:1", 4, "a turn");
     message.meta.content_type = MESSAGE_CONTENT_TYPE.into();
     index
@@ -125,30 +116,22 @@ pub async fn entries_select_by_content_or_kind(index: &dyn SearchIndex) {
             entry("a", "u2", 3, "two"),
             message,
         ])
-        .await
-        .unwrap();
+        .await?;
     let by_id = index
         .entries("a", &EntrySelect::ContentIds(vec!["u1".into()]))
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(ids(&by_id), ["u1", "u1#2"]);
     let by_kind = index
         .entries("a", &EntrySelect::Kinds(vec![MESSAGE_CONTENT_TYPE.into()]))
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(ids(&by_kind), ["message:1"]);
-    assert!(
-        index
-            .entries("z", &EntrySelect::All)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(index.entries("z", &EntrySelect::All).await?.is_empty());
+    Ok(())
 }
 
 /// `nearest` ranks by similarity within the sessions, corpus, dates and
 /// author of its filter.
-pub async fn nearest_keeps_to_the_filter(index: &dyn SearchIndex) {
+pub async fn nearest_keeps_to_the_filter(index: &dyn SearchIndex) -> Case {
     let mut by_julius = entry("a", "u3", 3, "three");
     by_julius
         .meta
@@ -164,13 +147,9 @@ pub async fn nearest_keeps_to_the_filter(index: &dyn SearchIndex) {
             entry("b", "u4", 1, "four"),
             message,
         ])
-        .await
-        .unwrap();
+        .await?;
     let q = axis(1);
-    let all = index
-        .nearest(&q, &IndexFilter::default(), 10)
-        .await
-        .unwrap();
+    let all = index.nearest(&q, &IndexFilter::default(), 10).await?;
     let first: Vec<&str> = all.iter().take(2).map(|h| h.meta.id.as_str()).collect();
     assert!(first.contains(&"u1") && first.contains(&"u4"), "{first:?}");
     assert!(
@@ -183,7 +162,7 @@ pub async fn nearest_keeps_to_the_filter(index: &dyn SearchIndex) {
         sessions: Some(vec!["a".into()]),
         ..Default::default()
     };
-    let hits = index.nearest(&q, &in_a, 10).await.unwrap();
+    let hits = index.nearest(&q, &in_a, 10).await?;
     assert_eq!(hits[0].meta.id, "u1");
     assert!(hits.iter().all(|h| h.meta.source == "a"));
 
@@ -191,7 +170,7 @@ pub async fn nearest_keeps_to_the_filter(index: &dyn SearchIndex) {
         corpus: Corpus::Messages,
         ..Default::default()
     };
-    let hits = index.nearest(&q, &messages, 10).await.unwrap();
+    let hits = index.nearest(&q, &messages, 10).await?;
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].meta.id, "message:1");
 
@@ -199,7 +178,7 @@ pub async fn nearest_keeps_to_the_filter(index: &dyn SearchIndex) {
         author: Some("julius".into()),
         ..Default::default()
     };
-    let hits = index.nearest(&q, &author, 10).await.unwrap();
+    let hits = index.nearest(&q, &author, 10).await?;
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].meta.id, "u3");
 
@@ -209,42 +188,38 @@ pub async fn nearest_keeps_to_the_filter(index: &dyn SearchIndex) {
     };
     let mut dated: Vec<String> = index
         .nearest(&q, &dates, 10)
-        .await
-        .unwrap()
+        .await?
         .into_iter()
         .map(|h| h.meta.id.clone())
         .collect();
     dated.sort();
     assert_eq!(dated, ["u2", "u3"]);
     assert_eq!(
-        index
-            .nearest(&q, &IndexFilter::default(), 1)
-            .await
-            .unwrap()
-            .len(),
+        index.nearest(&q, &IndexFilter::default(), 1).await?.len(),
         1
     );
+    Ok(())
 }
 
 /// `score` answers for the given entries of one session, in order.
-pub async fn score_keeps_the_given_order(index: &dyn SearchIndex) {
+pub async fn score_keeps_the_given_order(index: &dyn SearchIndex) -> Case {
     index
         .upsert(vec![
             entry("a", "u1", 1, "one"),
             entry("a", "u2", 2, "two"),
             entry("b", "u3", 3, "three"),
         ])
-        .await
-        .unwrap();
+        .await?;
     let ids = ["u2", "missing", "u3", "u1"].map(String::from);
-    let hits = index.score(&axis(1), "a", &ids).await.unwrap();
+    let hits = index.score(&axis(1), "a", &ids).await?;
     let got: Vec<&str> = hits.iter().map(|h| h.meta.id.as_str()).collect();
     assert_eq!(got, ["u2", "u1"]);
     assert!(hits[1].similarity > hits[0].similarity);
+    Ok(())
 }
 
 /// `lexical` finds the entries with the query's words, within its filter.
-pub async fn lexical_finds_words_in_scope(index: &dyn SearchIndex) {
+pub async fn lexical_finds_words_in_scope(index: &dyn SearchIndex) -> Case {
     index
         .upsert(vec![
             entry(
@@ -256,24 +231,23 @@ pub async fn lexical_finds_words_in_scope(index: &dyn SearchIndex) {
             entry("a", "u2", 2, "bloom filters keep point reads fast"),
             entry("b", "u3", 3, "compaction tuning on another node"),
         ])
-        .await
-        .unwrap();
+        .await?;
     let in_a = IndexFilter {
         sessions: Some(vec!["a".into()]),
         ..Default::default()
     };
-    let hits = index.lexical("compaction", &in_a, 10).await.unwrap();
+    let hits = index.lexical("compaction", &in_a, 10).await?;
     let got: Vec<&str> = hits.iter().map(|h| h.meta.id.as_str()).collect();
     assert_eq!(got, ["u1"]);
     let everywhere = index
         .lexical("compaction", &IndexFilter::default(), 10)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(everywhere.len(), 2);
+    Ok(())
 }
 
 /// An entry of another dimension fails the upsert, which stores nothing.
-pub async fn another_dimension_is_refused(index: &dyn SearchIndex) {
+pub async fn another_dimension_is_refused(index: &dyn SearchIndex) -> Case {
     let mut wrong = entry("a", "u2", 2, "two");
     wrong.vector.push(0.0);
     assert!(
@@ -282,13 +256,8 @@ pub async fn another_dimension_is_refused(index: &dyn SearchIndex) {
             .await
             .is_err()
     );
-    assert!(
-        index
-            .entries("a", &EntrySelect::All)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(index.entries("a", &EntrySelect::All).await?.is_empty());
+    Ok(())
 }
 
 /// One `#[tokio::test]` per case, run against the index that `$open` (an
@@ -319,7 +288,7 @@ macro_rules! index_conformance_cases {
             #[tokio::test(flavor = "multi_thread")]
             async fn $case() {
                 let (index, _keep) = $open.await;
-                $crate::conformance::index::$case(&*index).await;
+                $crate::conformance::index::$case(&*index).await.unwrap();
             }
         )+
     };

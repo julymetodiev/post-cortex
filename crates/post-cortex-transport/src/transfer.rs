@@ -1,75 +1,36 @@
 // Copyright (c) 2025, 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
-//! Archive export and import over `pcx.v1` (`Export`, `Import`), the one
-//! mapping both the gRPC service and the browser transfer
-//! ([`crate::browser::transfer`]) use: an export's chunks are sent as the
-//! archive is written, an import's are spooled as they arrive (the Transfer
-//! capability reads the spooled archive twice). The work is the
-//! capability's; these translate the wire types.
+//! Archive export and import over `pcx.v1`, the one mapping both the gRPC
+//! service and the browser transfer ([`crate::browser::transfer`]) use.
+//! Every export and import is a transfer job of the Transfer capability
+//! (docs/memory.md, transfer jobs): the streaming `Export` and `Import`
+//! start one and wait for it, then stream the file or answer the result;
+//! the job RPCs are [`jobs`]. An import's chunks are spooled as they arrive.
+//! The work is the capability's; these translate the wire types.
 
-use std::io::Write;
 use std::pin::Pin;
 
 use futures::{Stream, StreamExt};
 use post_cortex_core::archive::{
-    ArchiveHeader, ArchiveSize, CompressionType, ExportOptions, ExportScope, ImportOptions,
+    CardHead, CompressionType, ExportFile, ExportOptions, ExportScope, ExportSummary,
+    ImportOptions, ImportPreview, ImportReport,
 };
 use post_cortex_memory::Memory;
-use post_cortex_memory::capabilities::{CardHead, ImportPreview};
+use post_cortex_memory::capabilities::{ArchiveFile, TransferError};
+use post_cortex_ports::FileStream;
 use post_cortex_proto::pb;
-use tokio::sync::mpsc;
 use tonic::Status;
 use uuid::Uuid;
 
 use crate::grpc::status;
 use crate::views::request::uuid;
+use crate::views::response::n;
 
-/// Bytes of archive data per [`pb::ExportChunk`].
-const EXPORT_CHUNK_BYTES: usize = 1 << 20;
-
-/// Chunks of an export waiting for the client.
-const CHUNKS_BUFFERED: usize = 4;
+pub mod jobs;
 
 /// The chunks of an export.
 pub type ExportStream = Pin<Box<dyn Stream<Item = Result<pb::ExportChunk, Status>> + Send>>;
-
-/// The archive's bytes as [`pb::ExportChunk`]s: written on the codec's
-/// thread, sent when a chunk is full and at the end.
-struct ChunkWriter {
-    chunks: mpsc::Sender<Result<pb::ExportChunk, Status>>,
-    data: Vec<u8>,
-}
-
-impl ChunkWriter {
-    fn send(&mut self) -> std::io::Result<()> {
-        if self.data.is_empty() {
-            return Ok(());
-        }
-        let chunk = pb::ExportChunk {
-            data: std::mem::replace(&mut self.data, Vec::with_capacity(EXPORT_CHUNK_BYTES)),
-            last: false,
-            summary: None,
-        };
-        self.chunks.blocking_send(Ok(chunk)).map_err(|_| {
-            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the export's client left")
-        })
-    }
-}
-
-impl Write for ChunkWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.data.extend_from_slice(buf);
-        if self.data.len() >= EXPORT_CHUNK_BYTES {
-            self.send()?;
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.send()
-    }
-}
 
 /// The scope and options of an export request (the instance's own model).
 ///
@@ -146,67 +107,66 @@ pub fn import_options(settings: &pb::ImportSettings) -> Result<ImportOptions, St
     })
 }
 
-/// The summary the last chunk carries.
-fn summary(
-    header: &ArchiveHeader,
-    size: ArchiveSize,
-    compression: CompressionType,
-) -> pb::ExportSummary {
-    let counts = &header.metadata;
+/// What an archive holds and its size, on the wire.
+pub fn summary(summary: &ExportSummary) -> pb::ExportSummary {
     pb::ExportSummary {
-        format_version: header.format_version.clone(),
-        sessions: counts.session_count as u32,
-        workspaces: counts.workspace_count as u32,
-        updates: counts.update_count as u32,
-        checkpoints: counts.checkpoint_count as u32,
-        embeddings: counts.embedding_count as u32,
-        total_bytes: size.written_bytes,
-        compression: compression.name().to_string(),
-        messages: counts.message_count as u32,
-        cards: counts.card_count as u32,
-        documents: counts.document_count as u32,
+        format_version: summary.format_version.clone(),
+        sessions: n(summary.sessions),
+        workspaces: n(summary.workspaces),
+        updates: n(summary.updates),
+        checkpoints: n(summary.checkpoints),
+        embeddings: n(summary.embeddings),
+        total_bytes: summary.total_bytes,
+        compression: summary.compression.name().to_string(),
+        messages: n(summary.messages),
+        cards: n(summary.cards),
+        documents: n(summary.documents),
     }
 }
 
-/// The export of `req`: planned (an unknown scope fails here, before any
-/// chunk), then written as the client reads; the last chunk carries the
-/// summary and no data.
-///
-/// # Errors
-/// The request is invalid, or the export cannot be planned.
-pub async fn export(memory: &Memory, req: &pb::ExportRequest) -> Result<ExportStream, Status> {
-    let (scope, options) = export_parts(req)?;
-    let compression = options.compression;
-    let plan = memory
-        .transfer
-        .plan_export(scope, options)
-        .await
-        .map_err(status)?;
-    let header = plan.header.clone();
-    let (chunks, rx) = mpsc::channel(CHUNKS_BUFFERED);
-    let out = ChunkWriter {
-        chunks: chunks.clone(),
-        data: Vec::with_capacity(EXPORT_CHUNK_BYTES),
+/// The chunks of a done export's `file` read from `stream`; the last
+/// carries the summary and no data.
+fn chunks(file: &ExportFile, stream: FileStream) -> ExportStream {
+    let last = pb::ExportChunk {
+        data: Vec::new(),
+        last: true,
+        summary: Some(summary(&file.summary)),
     };
-    tokio::spawn(async move {
-        let last = match plan.write(Box::new(out)).await {
-            Ok(size) => Ok(pb::ExportChunk {
-                data: Vec::new(),
-                last: true,
-                summary: Some(summary(&header, size, compression)),
-            }),
-            Err(e) => Err(status(e)),
-        };
-        if chunks.send(last).await.is_err() {
-            tracing::debug!("the export's client left before its end");
-        }
+    let data = stream.map(|chunk| {
+        chunk
+            .map(|data| pb::ExportChunk {
+                data,
+                last: false,
+                summary: None,
+            })
+            .map_err(|e| status(TransferError::Port(e)))
     });
-    Ok(Box::pin(futures::stream::unfold(rx, |mut rx| async move {
-        rx.recv().await.map(|chunk| (chunk, rx))
-    })))
+    Box::pin(data.chain(futures::stream::once(async { Ok(last) })))
 }
 
-fn preview_response(preview: ImportPreview, committed: bool) -> pb::ImportResponse {
+/// The export of `req` for `person` by the release `release` (the
+/// server's): run as a job to its end (an unknown scope fails here, before
+/// any chunk), then its file in chunks.
+///
+/// # Errors
+/// The request is invalid, or the export failed.
+pub async fn export(
+    memory: &Memory,
+    person: Option<Uuid>,
+    req: &pb::ExportRequest,
+    release: &str,
+) -> Result<ExportStream, Status> {
+    let (scope, options) = export_parts(req)?;
+    let (file, stream) = memory
+        .transfer
+        .export_now(person, scope, options, release)
+        .await
+        .map_err(status)?;
+    Ok(chunks(&file, stream))
+}
+
+/// The preview of an import on the wire (`committed`: of a done import).
+pub fn preview_response(preview: ImportPreview, committed: bool) -> pb::ImportResponse {
     let head = |h: &CardHead| pb::ImportCardHead {
         version: h.version,
         updated_at_unix: h.updated_at.timestamp(),
@@ -215,21 +175,21 @@ fn preview_response(preview: ImportPreview, committed: bool) -> pb::ImportRespon
     pb::ImportResponse {
         committed,
         format_version: preview.format_version,
-        sessions: preview.sessions as u32,
-        workspaces: preview.workspaces as u32,
-        updates: preview.updates as u32,
-        checkpoints: preview.checkpoints as u32,
-        embeddings: preview.embeddings as u32,
-        messages: preview.messages as u32,
-        messages_new: preview.messages_new as u32,
-        cards: preview.cards as u32,
-        documents: preview.documents as u32,
+        sessions: n(preview.sessions),
+        workspaces: n(preview.workspaces),
+        updates: n(preview.updates),
+        checkpoints: n(preview.checkpoints),
+        embeddings: n(preview.embeddings),
+        messages: n(preview.messages),
+        messages_new: n(preview.messages_new),
+        cards: n(preview.cards),
+        documents: n(preview.documents),
         warnings: preview.warnings,
         conflicts: preview
             .conflicts
             .into_iter()
             .map(|c| pb::ImportConflict {
-                kind: c.kind.to_string(),
+                kind: c.kind.as_str().to_string(),
                 id: c.id.to_string(),
                 name: c.name,
                 resolution: c.resolution.as_str().to_string(),
@@ -241,13 +201,37 @@ fn preview_response(preview: ImportPreview, committed: bool) -> pb::ImportRespon
     }
 }
 
-/// Spool the `chunks` of an import (the settings on the first), then
-/// preview it or (with `settings.commit`) write it.
+/// A done import on the wire: its preview and what it wrote.
+pub fn imported(report: ImportReport) -> pb::ImportResponse {
+    let result = report.result;
+    pb::ImportResponse {
+        sessions_imported: n(result.sessions_imported),
+        sessions_skipped: n(result.sessions_skipped),
+        workspaces_imported: n(result.workspaces_imported),
+        workspaces_skipped: n(result.workspaces_skipped),
+        updates_imported: n(result.updates_imported),
+        checkpoints_imported: n(result.checkpoints_imported),
+        embeddings_imported: n(result.embeddings_imported),
+        messages_imported: n(result.messages_imported),
+        messages_skipped: n(result.messages_skipped),
+        cards_imported: n(result.cards_imported),
+        cards_skipped: n(result.cards_skipped),
+        documents_imported: n(result.documents_imported),
+        documents_skipped: n(result.documents_skipped),
+        errors: result.errors,
+        ..preview_response(report.preview, true)
+    }
+}
+
+/// Spool the `chunks` of an archive: the settings of the first, and the
+/// archive.
 ///
 /// # Errors
-/// The settings are invalid, the archive is too large, empty or not
-/// readable, or the import failed.
-pub async fn import<S>(memory: &Memory, mut chunks: S) -> Result<pb::ImportResponse, Status>
+/// A chunk failed, or the archive is too large or empty.
+async fn spool<S>(
+    memory: &Memory,
+    mut chunks: S,
+) -> Result<(pb::ImportSettings, ArchiveFile), Status>
 where
     S: Stream<Item = Result<pb::ImportChunk, Status>> + Unpin,
 {
@@ -260,9 +244,27 @@ where
         }
         spool.append(&chunk.data).await.map_err(status)?;
     }
-    let settings = settings.unwrap_or_default();
-    let options = import_options(&settings)?;
     let archive = spool.finish().await.map_err(status)?;
+    Ok((settings.unwrap_or_default(), archive))
+}
+
+/// Spool the `chunks` of an import for `person` (the settings on the
+/// first), then preview it or (with `settings.commit`) import it as a job
+/// and wait for its end. A preview stages nothing.
+///
+/// # Errors
+/// The settings are invalid, the archive is too large, empty or not
+/// readable, or the import failed.
+pub async fn import<S>(
+    memory: &Memory,
+    person: Option<Uuid>,
+    chunks: S,
+) -> Result<pb::ImportResponse, Status>
+where
+    S: Stream<Item = Result<pb::ImportChunk, Status>> + Unpin,
+{
+    let (settings, archive) = spool(memory, chunks).await?;
+    let options = import_options(&settings)?;
     if !settings.commit {
         let preview = memory
             .transfer
@@ -271,26 +273,10 @@ where
             .map_err(status)?;
         return Ok(preview_response(preview, false));
     }
-    let (preview, result) = memory
+    memory
         .transfer
-        .import(&archive, options)
+        .import_now(person, &archive, options)
         .await
-        .map_err(status)?;
-    Ok(pb::ImportResponse {
-        sessions_imported: result.sessions_imported as u32,
-        sessions_skipped: result.sessions_skipped as u32,
-        workspaces_imported: result.workspaces_imported as u32,
-        workspaces_skipped: result.workspaces_skipped as u32,
-        updates_imported: result.updates_imported as u32,
-        checkpoints_imported: result.checkpoints_imported as u32,
-        embeddings_imported: result.embeddings_imported as u32,
-        messages_imported: result.messages_imported as u32,
-        messages_skipped: result.messages_skipped as u32,
-        cards_imported: result.cards_imported as u32,
-        cards_skipped: result.cards_skipped as u32,
-        documents_imported: result.documents_imported as u32,
-        documents_skipped: result.documents_skipped as u32,
-        errors: result.errors,
-        ..preview_response(preview, true)
-    })
+        .map(imported)
+        .map_err(status)
 }

@@ -1,6 +1,6 @@
 [package]
 name = "post-cortex"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -22,7 +22,7 @@ post-cortex-embeddings.workspace = true
 post-cortex-storage.workspace = true
 post-cortex-memory.workspace = true
 post-cortex-transport.workspace = true
-post-cortex-daemon.workspace = true
+post-cortex-compose.workspace = true
 
 [dev-dependencies]
 # The integration tests under tests/ drive the memory system, the MCP
@@ -47,11 +47,11 @@ harness = false
 
 [features]
 default = []
-surrealdb-storage = ["post-cortex-daemon/surrealdb-storage"]
+surrealdb-storage = ["post-cortex-compose/surrealdb-storage"]
 # Opt-in BERT embedding backend; default builds use model2vec only.
-bert = ["post-cortex-daemon/bert"]
-rerank = ["post-cortex-daemon/rerank"]
-rerank-voyage = ["post-cortex-daemon/rerank-voyage"]
+bert = ["post-cortex-compose/bert"]
+rerank = ["post-cortex-compose/rerank"]
+rerank-voyage = ["post-cortex-compose/rerank-voyage"]
 otel = []
 
 [package.metadata.docs.rs]

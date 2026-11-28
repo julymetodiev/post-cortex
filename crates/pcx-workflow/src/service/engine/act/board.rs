@@ -8,13 +8,15 @@
 
 use pcx_expr::Value as Expr;
 use pcx_module_api::{ModuleError, ModuleErrorKind, Scope};
-use post_cortex_proto::board::{AddTaskRequest, DecideRequest, DecisionRecord, TaskRecord};
+use post_cortex_proto::board::{
+    AddTaskRequest, DecideRequest, DecisionApproved, DecisionRecord, TaskRecord,
+};
 use post_cortex_proto::module::BusEvent;
 use post_cortex_proto::team::Stakes;
 use post_cortex_proto::workflow::Failure;
 use prost::Message;
 
-use crate::domain::{as_message, failure};
+use crate::domain::{as_message, failure, kinds};
 use crate::service::engine::Engine;
 use crate::service::engine::act::Actor;
 
@@ -48,6 +50,7 @@ impl Actor {
                 person: Some(true),
                 ..Stakes::default()
             }),
+            run: self.run.clone(),
         };
         self.board(DECIDE, &request).await
     }
@@ -112,18 +115,22 @@ impl Actor {
     }
 }
 
-/// Who approved decision `id`, when `event` (a `board.decision_approved`)
-/// says it was.
-pub fn approved(event: &BusEvent, id: &str) -> Option<String> {
-    let approved = pcx_approval::heard(event)?;
-    (approved.decision == id).then_some(approved.approved_by)
+/// How decision `id` was approved (who, the text they amended it to), when
+/// `event` (a `board.decision_approved`) says it was.
+pub fn approved(event: &BusEvent, id: &str) -> Option<DecisionApproved> {
+    pcx_approval::heard(event).filter(|approved| approved.decision == id)
 }
 
-/// Who declined decision `id`, when `event` (a `board.decision_declined`)
-/// says a person did.
-pub fn declined(event: &BusEvent, id: &str) -> Option<String> {
-    let declined = pcx_approval::declined(event)?;
-    (declined.decision == id).then_some(declined.declined_by)
+/// The failure of an approval whose decision `id` a person declined, when
+/// `event` (a `board.decision_declined`) says one did: who, and why when
+/// they wrote it, which an `error` edge's block reads to try again.
+pub fn declined(event: &BusEvent, id: &str) -> Option<Failure> {
+    let declined = pcx_approval::declined(event).filter(|declined| declined.decision == id)?;
+    let message = match &declined.note {
+        Some(note) => format!("declined by {}: {note}", declined.declined_by),
+        None => format!("declined by {}", declined.declined_by),
+    };
+    Some(failure(kinds::DECLINED, &message))
 }
 
 impl Engine {

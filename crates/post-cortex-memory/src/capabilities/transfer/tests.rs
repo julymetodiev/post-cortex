@@ -10,21 +10,19 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 use post_cortex_core::archive::{
-    CompressionType, ExportData, ExportOptions, ExportScope, ImportOptions, ImportResult,
+    CompressionType, ExportData, ExportOptions, ExportScope, ImportOptions, ImportPreview,
+    ImportResult,
 };
 use post_cortex_embeddings::MemoryIndex;
 use post_cortex_ports::conformance::Adapter;
-use post_cortex_ports::storage::{
-    CardStore, CheckpointStore, DismissalStore, DocumentStore, EventCursors, EventLog,
-    FreshnessStore, MessageStore, SessionStore, Stores, VectorStore, WorkspaceStore,
-};
+use post_cortex_ports::storage::{Stores, VectorStore};
 use post_cortex_ports::{ArchiveCodec, PortError};
 
 use crate::capabilities::ArchivePorts;
 use crate::capabilities::transfer::model::mismatch;
 use crate::capabilities::transfer::parts::PartReader;
 use crate::capabilities::transfer::{
-    ArchiveFile, ArchiveSpool, ImportPreview, TransferError, preview as previewing,
+    ArchiveFile, ArchiveSpool, TransferError, preview as previewing,
 };
 
 mod archive;
@@ -39,39 +37,9 @@ mod scopes;
 mod stream;
 
 /// Every port, as one backend struct implements them.
-pub trait Backend:
-    SessionStore
-    + CheckpointStore
-    + WorkspaceStore
-    + VectorStore
-    + MessageStore
-    + CardStore
-    + DocumentStore
-    + DismissalStore
-    + FreshnessStore
-    + EventLog
-    + EventCursors
-    + Clone
-    + 'static
-{
-}
+pub trait Backend: post_cortex_ports::storage::Backend + VectorStore + Clone {}
 
-impl<T> Backend for T where
-    T: SessionStore
-        + CheckpointStore
-        + WorkspaceStore
-        + VectorStore
-        + MessageStore
-        + CardStore
-        + DocumentStore
-        + DismissalStore
-        + FreshnessStore
-        + EventLog
-        + EventCursors
-        + Clone
-        + 'static
-{
-}
+impl<T: post_cortex_ports::storage::Backend + VectorStore + Clone> Backend for T {}
 
 /// The archive ports over `stores` and a new search index of `dimension`
 /// over `vectors`, with the JSON codec.
@@ -241,15 +209,25 @@ pub async fn archive_file(data: &ExportData) -> ArchiveFile {
     spool.finish().await.unwrap()
 }
 
+/// The release the tests' archives are of.
+pub const RELEASE: &str = "0.7.5";
+
 /// Export `scope` from `ports`, both passes, into memory.
 pub async fn export(
     ports: &ArchivePorts,
     scope: &ExportScope,
     options: &ExportOptions,
 ) -> Result<ExportData, TransferError> {
-    let plan = crate::capabilities::transfer::export::plan(ports, scope, options.clone()).await?;
+    let plan = crate::capabilities::transfer::export::plan(
+        ports,
+        scope,
+        options.clone(),
+        RELEASE,
+        &|_| {},
+    )
+    .await?;
     let out = Shared::default();
-    plan.write(Box::new(out.clone())).await?;
+    plan.write(Box::new(out.clone()), &|_| {}).await?;
     Ok(decode(&out.bytes())?)
 }
 
@@ -283,7 +261,7 @@ pub async fn import(
         return Err(TransferError::ModelMismatch(why));
     }
     let parts = PartReader::start(Arc::clone(&ports.codec), &file)?;
-    crate::capabilities::transfer::import::import(ports, parts, options).await
+    crate::capabilities::transfer::import::import(ports, parts, options, &|_| {}).await
 }
 
 /// The service with whole archives in memory, for tests of a running
@@ -295,9 +273,9 @@ impl crate::capabilities::Transfer {
         scope: ExportScope,
         options: ExportOptions,
     ) -> Result<ExportData, TransferError> {
-        let plan = self.plan_export(scope, options).await?;
+        let plan = self.plan_export(scope, options, RELEASE).await?;
         let out = Shared::default();
-        plan.write(Box::new(out.clone())).await?;
+        plan.write(Box::new(out.clone()), &|_| {}).await?;
         Ok(decode(&out.bytes())?)
     }
 

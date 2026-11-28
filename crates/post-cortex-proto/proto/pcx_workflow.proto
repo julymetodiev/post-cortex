@@ -38,7 +38,8 @@ service Workflows {
   // Run a workflow, kept or not, with nothing stored: reads are real,
   // writes answer their fixtures; answers the run and its steps.
   rpc DryRunWorkflow(DryRunRequest) returns (DryRun);
-  // A workflow's runs, the newest first.
+  // A page of the runs of a workflow or of every one, in the status
+  // asked, the most recently changed first.
   rpc ListRuns(ListRunsRequest) returns (RunList);
   // A run with its steps.
   rpc GetRun(GetRunRequest) returns (RunDetail);
@@ -170,6 +171,12 @@ message TemplateEntry {
   // The name of the workflow made from it already, if one is kept: a
   // template is installed once under its name.
   string installed = 3;
+  // The installed workflow was made from another text of the template (the
+  // module shipped a newer one): InstallTemplate with `update` takes it.
+  // False for a workflow installed before it kept its origin.
+  bool outdated = 4;
+  // The values the installed workflow was made with, by parameter.
+  map<string, string> values = 5;
 }
 
 // InstallTemplate input.
@@ -178,8 +185,13 @@ message InstallTemplateRequest {
   string module = 1;
   // Its name.
   string template = 2;
-  // A value for each parameter to set; one left out takes its default.
+  // A value for each parameter to set; one left out takes its default (on
+  // `update`: the installed workflow's value first).
   map<string, string> values = 3;
+  // The workflow installed from it takes the template as the module ships
+  // it now: a new version of it, what a person approved kept and grants
+  // past it asked again (its changes in the editor are replaced).
+  bool update = 4;
 }
 
 // The workflows.
@@ -274,18 +286,26 @@ message Preview {
   uint64 items = 4;
 }
 
-// A workflow's runs.
+// A page of runs.
 message ListRunsRequest {
-  // The workflow's name.
+  // The workflow's name; empty: the runs of every workflow.
   string workflow = 1;
   // At most this many; 0: 50.
   uint32 limit = 2;
+  // Only the runs in it, read by it (the runs going on: one page of
+  // `RUN_STATUS_RUNNING`, one of `RUN_STATUS_WAITING`); unset: in any.
+  RunStatus status = 3;
+  // The runs after this one in the list, by id (the last of the page
+  // read); empty: from the most recently changed.
+  string before = 4;
 }
 
 // Runs, the most recently changed first.
 message RunList {
   // The runs.
   repeated RunRecord runs = 1;
+  // Whether more follow the last.
+  bool more = 2;
 }
 
 // A run by id.
@@ -368,6 +388,23 @@ message Workflow {
   // by the editor, never read by the engine. A block without one is placed
   // by the editor.
   map<string, Point> layout = 10;
+  // The template it was installed from; unset: none. Written only by the
+  // module, kept by an update.
+  TemplateOrigin origin = 11;
+}
+
+// The module's template a workflow was installed from.
+message TemplateOrigin {
+  // The module that ships it.
+  string module = 1;
+  // Its name.
+  string template = 2;
+  // The values it was installed with, by parameter.
+  map<string, string> values = 3;
+  // The SHA-256 (lowercase hex) of the template as the module shipped it
+  // (its `pcx.module.v1.WorkflowTemplate` encoded): another one is a newer
+  // template.
+  string sha256 = 4;
 }
 
 // A block's top left corner on the editor's canvas, in canvas units.

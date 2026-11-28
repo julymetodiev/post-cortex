@@ -16,7 +16,7 @@ use post_cortex_proto::tools_git::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::module::{self, Shared};
+use crate::module::Shared;
 
 /// The module's RPCs over its sandbox.
 pub struct Handlers {
@@ -48,7 +48,7 @@ impl GitService for Handlers {
         request: Request<StatusRequest>,
     ) -> Result<Response<StatusResponse>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let changes = started
             .git(sandbox.as_ref())
@@ -59,7 +59,7 @@ impl GitService for Handlers {
 
     async fn diff(&self, request: Request<DiffRequest>) -> Result<Response<DiffResponse>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let patch = started
             .git(sandbox.as_ref())
@@ -75,7 +75,7 @@ impl GitService for Handlers {
 
     async fn log(&self, request: Request<LogRequest>) -> Result<Response<Commits>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let limit = (request.limit != 0).then_some(request.limit as usize);
         let commits = started
@@ -90,7 +90,7 @@ impl GitService for Handlers {
         request: Request<BranchesRequest>,
     ) -> Result<Response<BranchList>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let branches = started
             .git(sandbox.as_ref())
@@ -104,7 +104,7 @@ impl GitService for Handlers {
         request: Request<CreateBranchRequest>,
     ) -> Result<Response<CreateBranchResponse>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let switched = started
             .git(sandbox.as_ref())
@@ -126,7 +126,7 @@ impl GitService for Handlers {
         request: Request<SwitchRequest>,
     ) -> Result<Response<SwitchResponse>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         started
             .git(sandbox.as_ref())
@@ -141,7 +141,7 @@ impl GitService for Handlers {
     ) -> Result<Response<CommitResponse>, Status> {
         let agent = Scope::of(&request)?.agent_author();
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let committed = started
             .git(sandbox.as_ref())
@@ -163,7 +163,7 @@ impl GitService for Handlers {
         request: Request<BranchCommitsRequest>,
     ) -> Result<Response<Commits>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let commits = started
             .git(sandbox.as_ref())
@@ -177,7 +177,7 @@ impl GitService for Handlers {
         request: Request<AddWorktreeRequest>,
     ) -> Result<Response<Worktree>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let (path, existing) = started
             .git(sandbox.as_ref())
@@ -197,7 +197,7 @@ impl GitService for Handlers {
 
     async fn push(&self, request: Request<PushRequest>) -> Result<Response<Pushed>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let (remote, sha) = started
             .git(sandbox.as_ref())

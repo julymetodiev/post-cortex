@@ -30,21 +30,23 @@ pub struct ArchiveHeader {
 
 impl ArchiveHeader {
     /// The header of an archive of `format_version` (with its `schema` URL;
-    /// both are the codec's), made at `exported_at`, every count 0 and no
-    /// embedding model.
+    /// both are the codec's), made at `exported_at` by the release
+    /// `release` (its binary's, docs/ARCHITECTURE.md section 3), every count
+    /// 0 and no embedding model.
     pub fn new(
         format_version: &str,
         schema: &str,
         export_type: ExportType,
         compression: CompressionType,
         exported_at: DateTime<Utc>,
+        release: &str,
     ) -> Self {
         Self {
             format_version: format_version.to_string(),
             schema: Some(schema.to_string()),
             metadata: ExportMetadata {
                 exported_at,
-                post_cortex_version: env!("CARGO_PKG_VERSION").to_string(),
+                post_cortex_version: release.to_string(),
                 export_type,
                 compression,
                 session_count: 0,

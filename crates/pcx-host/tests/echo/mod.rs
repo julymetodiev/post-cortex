@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::Failure;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use pcx_module_api::grpc::{self, GrpcChannel};
@@ -71,7 +72,10 @@ impl Hooks for Tool {
             }
             "group" => {
                 let pid = std::process::id();
-                format!("{pid} {}", process_group(pid))
+                format!(
+                    "{pid} {}",
+                    process_group(pid).map_err(|e| tonic::Status::internal(e.to_string()))?
+                )
             }
             "modules" => {
                 let ids: Vec<String> = host
@@ -104,8 +108,8 @@ impl Hooks for Tool {
 }
 
 impl Echo {
-    pub fn new() -> Self {
-        Self {
+    pub fn new() -> Result<Self, Failure> {
+        Ok(Self {
             manifest: Manifest {
                 emits: Vec::new(),
                 follows: Vec::new(),
@@ -132,7 +136,7 @@ impl Echo {
                 services: vec!["pcx.module.v1.Hooks".to_string()],
                 // The chief's descriptors hold the module protocol's; the
                 // greet module's its settings.
-                descriptors: descriptors(),
+                descriptors: descriptors()?,
                 rpcs: vec![wire::Rpc {
                     method: DISPATCH.to_string(),
                     tool: "echo".to_string(),
@@ -150,7 +154,7 @@ impl Echo {
             },
             greeting: Mutex::new(String::new()),
             started: Arc::default(),
-        }
+        })
     }
 }
 
@@ -238,12 +242,10 @@ impl Module for Echo {
 /// The chief's descriptors (with the module protocol's) and the greet
 /// module's (its settings), as one set; read as they are, so the options
 /// keep their extensions.
-fn descriptors() -> Vec<u8> {
-    let mut pool =
-        prost_reflect::DescriptorPool::decode(post_cortex_proto::CHIEF_DESCRIPTOR_SET).unwrap();
-    pool.decode_file_descriptor_set(pcx_greet::DESCRIPTORS)
-        .unwrap();
-    pool.encode_to_vec()
+fn descriptors() -> Result<Vec<u8>, Failure> {
+    let mut pool = prost_reflect::DescriptorPool::decode(post_cortex_proto::CHIEF_DESCRIPTOR_SET)?;
+    pool.decode_file_descriptor_set(pcx_greet::DESCRIPTORS)?;
+    Ok(pool.encode_to_vec())
 }
 
 /// The message of the echo module's configuration: the greet module's,
@@ -251,14 +253,9 @@ fn descriptors() -> Vec<u8> {
 pub const CONFIG: &str = "example.greet.v1.GreetConfig";
 
 /// The process group of `pid`, as `ps` reports it.
-pub fn process_group(pid: u32) -> u32 {
+pub fn process_group(pid: u32) -> Result<u32, Failure> {
     let out = std::process::Command::new("ps")
         .args(["-o", "pgid=", "-p", &pid.to_string()])
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap()
+        .output()?;
+    Ok(String::from_utf8(out.stdout)?.trim().parse()?)
 }

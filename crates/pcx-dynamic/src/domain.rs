@@ -6,7 +6,6 @@
 //! and is asked: what was approved or asked is the module's, never a request's.
 
 use std::collections::BTreeSet;
-use std::fmt::Write;
 use std::io::Read;
 use std::path::{Component, Path};
 
@@ -15,7 +14,6 @@ use post_cortex_proto::board::Thread;
 use post_cortex_proto::dynamic::{
     Approved, Asked, DynamicModule, DynamicRecord, File, Grants, Language, ModuleFile,
 };
-use sha2::{Digest, Sha256};
 use similar::TextDiff;
 
 /// The module's id.
@@ -203,20 +201,6 @@ pub fn bundled(path: &str) -> bool {
 pub fn beneath<'a>(dir: &str, path: &'a str) -> Option<&'a str> {
     path.strip_prefix(dir.trim_end_matches('/'))?
         .strip_prefix('/')
-}
-
-/// The SHA-256 of `bytes`, in lowercase hex.
-#[must_use]
-pub fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut out, b| {
-            // Writing to a String does not fail.
-            if write!(out, "{b:02x}").is_err() {
-                tracing::error!("a hash could not be written");
-            }
-            out
-        })
 }
 
 /// What `difference` says when the files are the approved ones.

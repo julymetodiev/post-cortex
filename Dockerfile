@@ -1,50 +1,28 @@
-# Build stage
-FROM rust:1.83-bookworm as builder
+# The `pcx` daemon as release.yml builds it (post-cortex-daemon, with
+# SurrealDB storage and Voyage reranking), on Debian.
+#
+#   docker build -t pcx .
+#   docker run --rm -p 3737:3737 -e PC_HOST=0.0.0.0 -e PC_AUTH_TOKEN=change-me \
+#     -v pcx-data:/root/.post-cortex pcx start
 
+# Build stage: the workspace's toolchain (rust-version in Cargo.toml), protoc
+# and the well-known types' protos (Debian keeps them in libprotobuf-dev) for
+# the gRPC stubs, clang for RocksDB's bindings.
+FROM rust:1.95-bookworm AS builder
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev clang libclang-dev \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-
-# Copy manifests
-COPY Cargo.toml Cargo.lock ./
-
-# Create dummy files to build dependencies
-RUN mkdir src && \
-    echo "fn main() {}" > src/main.rs && \
-    echo "fn main() {}" > src/lib.rs && \
-    mkdir -p src/bin && \
-    echo "fn main() {}" > src/bin/pcx.rs
-
-# Build dependencies
-RUN cargo build --release
-
-# Copy source code
 COPY . .
-
-# Touch main files to force rebuild
-RUN touch src/main.rs src/lib.rs src/bin/*.rs
-
-# Build the actual application
-RUN cargo build --release --bin pcx
+RUN cargo build --release -p post-cortex-daemon --bin pcx --features surrealdb-storage,rerank-voyage
 
 # Runtime stage
 FROM debian:bookworm-slim
-
-WORKDIR /app
-
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y \
-    ca-certificates \
-    libssl-dev \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-
-# Copy binary from builder
-COPY --from=builder /app/target/release/pcx /usr/local/bin/
-
-# Create data directory
+COPY --from=builder /app/target/release/pcx /usr/local/bin/pcx
 RUN mkdir -p /root/.post-cortex/data
-
-# Set environment variables
 ENV PC_DATA_DIR=/root/.post-cortex/data
 ENV RUST_LOG=info
-
-# Default entrypoint is the stdio server (auto-starts daemon internally)
 ENTRYPOINT ["pcx"]

@@ -42,8 +42,6 @@ pub type PassCounts = (usize, usize, usize);
 pub struct Health {
     /// No session's last write failed (writes reach storage).
     pub healthy: bool,
-    /// The memory crate's version.
-    pub version: &'static str,
     /// Sessions in the cache.
     pub active_sessions: usize,
     /// Requests counted since start (record writes and session creates).
@@ -92,7 +90,6 @@ impl Admin {
             .as_secs();
         Health {
             healthy: rt.persister.failing() == 0,
-            version: env!("CARGO_PKG_VERSION"),
             active_sessions: cache.size,
             total_requests: metrics.total_requests.load(Ordering::Relaxed),
             successful_requests: metrics.successful_requests.load(Ordering::Relaxed),

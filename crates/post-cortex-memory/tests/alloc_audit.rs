@@ -11,6 +11,7 @@
 //! `cargo test -p post-cortex-memory --release --test alloc_audit -- --nocapture`
 //! also prints the counts per write and per search, and writes the
 //! allocation sites to `dhat-heap.json` in the temporary directory.
+#![cfg(test)]
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -132,6 +133,7 @@ async fn a_write_costs_the_same_in_a_small_and_a_large_session() {
         accurate_reranker: None,
         archive: Arc::new(JsonArchive),
         blobs: None,
+        transfers: Arc::new(post_cortex_blobs::ObjectTransfers::in_memory()),
     };
     let config = SystemConfig {
         enable_embeddings: true,

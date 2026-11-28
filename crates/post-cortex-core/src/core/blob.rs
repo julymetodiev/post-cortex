@@ -27,7 +27,7 @@ impl BlobId {
     /// The id of `digest`, a SHA-256.
     #[must_use]
     pub fn of_digest(digest: &[u8; 32]) -> Self {
-        Self(digest.iter().map(|b| format!("{b:02x}")).collect())
+        Self(hex::encode(digest))
     }
 
     /// The hex of the id.

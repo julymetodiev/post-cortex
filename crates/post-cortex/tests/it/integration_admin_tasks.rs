@@ -17,6 +17,7 @@ async fn open(data_directory: &str, config: SystemConfig) -> Result<Memory, Stri
         &storage,
         &models,
         None,
+        post_cortex::compose::transient_transfers(),
         config,
         post_cortex::PipelineConfig::default(),
     )

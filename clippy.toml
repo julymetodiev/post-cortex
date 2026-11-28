@@ -1,0 +1,4 @@
+# Tests may unwrap, expect and dbg!: the LAW's rule 1 is for production code.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true

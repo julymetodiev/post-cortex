@@ -1,6 +1,6 @@
 [package]
 name = "pcx-telegram"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ keywords = ["pcx", "telegram", "channel", "approvals"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-telegram"
 
+
 [dependencies]
 pcx-module-api.workspace = true
 pcx-documents.workspace = true
@@ -20,6 +21,7 @@ post-cortex-proto.workspace = true
 prost.workspace = true
 tonic.workspace = true
 async-trait.workspace = true
+dashmap.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

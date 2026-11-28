@@ -1,0 +1,7 @@
+# What the image's build needs is the sources: no build output, no clones of
+# other tools, no local state.
+target/
+**/node_modules/
+.git/
+.claude/
+.worktrees/

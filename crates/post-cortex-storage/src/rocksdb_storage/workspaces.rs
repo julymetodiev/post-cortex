@@ -29,6 +29,7 @@ use uuid::Uuid;
 use post_cortex_core::core::card::CardScope;
 use post_cortex_core::workspace::{SessionRole, WorkspaceProject};
 
+use crate::clock::now_secs;
 use crate::rocksdb_storage::RealRocksDBStorage;
 use crate::rocksdb_storage::core::{blocking, keys_with_prefix, scan_prefix};
 use crate::rocksdb_storage::rows::{
@@ -50,11 +51,6 @@ fn membership_prefix(workspace_id: Uuid) -> String {
 
 fn membership_key(workspace_id: Uuid, session_id: Uuid) -> String {
     format!("ws_session:{workspace_id}:{session_id}")
-}
-
-/// Unix seconds now.
-fn now_secs() -> u64 {
-    chrono::Utc::now().timestamp().max(0) as u64
 }
 
 fn load_row(db: &DB, workspace_id: Uuid) -> Result<Option<WorkspaceRow>> {

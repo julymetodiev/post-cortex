@@ -5,7 +5,8 @@
 //! its document kinds as its manifest declares them.
 
 use pcx_module_api::DocumentKind;
-use post_cortex_proto::module::{Effect, Rpc};
+use pcx_module_api::{Effect, Visibility};
+use post_cortex_proto::module::Rpc;
 use post_cortex_proto::scheduler::{Job, Run};
 use prost::Name;
 
@@ -15,26 +16,19 @@ use crate::domain::Kind;
 pub const SERVICE: &str = "pcx.scheduler.v1.Scheduler";
 
 /// Each RPC of the service and its tool name.
-const RPCS: [(&str, &str, Effect); 7] = [
-    ("AddJob", "job_add", Effect::Write),
-    ("UpdateJob", "job_update", Effect::Write),
-    ("ListJobs", "job_list", Effect::Read),
-    ("RemoveJob", "job_remove", Effect::Write),
-    ("RunJob", "job_run", Effect::External),
-    ("ListRuns", "run_list", Effect::Read),
-    ("JobHealth", "job_health", Effect::Read),
+const RPCS: [(&str, &str, Visibility, Effect); 7] = [
+    ("AddJob", "job_add", Visibility::Both, Effect::Write),
+    ("UpdateJob", "job_update", Visibility::Both, Effect::Write),
+    ("ListJobs", "job_list", Visibility::Both, Effect::Read),
+    ("RemoveJob", "job_remove", Visibility::Both, Effect::Write),
+    ("RunJob", "job_run", Visibility::Both, Effect::External),
+    ("ListRuns", "run_list", Visibility::Both, Effect::Read),
+    ("JobHealth", "job_health", Visibility::Both, Effect::Read),
 ];
 
 /// Every RPC of the module, as its manifest names it.
 pub fn rpcs() -> Vec<Rpc> {
-    RPCS.iter()
-        .map(|(method, tool, effect)| Rpc {
-            method: format!("/{SERVICE}/{method}"),
-            tool: (*tool).to_string(),
-            visibility: Vec::new(),
-            effect: (*effect).into(),
-        })
-        .collect()
+    pcx_module_api::rpcs(SERVICE, &RPCS)
 }
 
 /// Its kinds: a job titled by its name, a run by its job's name.

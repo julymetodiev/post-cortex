@@ -55,6 +55,8 @@ members = [
     "crates/post-cortex-transport",
     "crates/post-cortex-daemon",
     "crates/post-cortex",
+    "crates/pcx-release",
+    "crates/post-cortex-compose",
 ]
 
 # Default cargo operations run against the facade crate — `cargo test`
@@ -62,19 +64,22 @@ members = [
 default-members = ["crates/post-cortex"]
 
 [workspace.package]
-version = "0.7.1"
 edition = "2024"
 authors = ["Julius ML"]
 license = "MIT"
 repository = "https://github.com/julymetodiev/post-cortex"
 rust-version = "1.95"
 
-# Workspace-wide clippy lint overrides. The actionable lints stay denied
-# (unsafe_code, broken intra-doc links via the per-crate lib.rs); the
-# cosmetic ones below are allowed crate-wide because either (a) they
-# flag patterns we deliberately keep for readability or (b) cleanup is
-# the Phase 9 follow-up that types every public API.
+# The LAW (CLAUDE.md, rule 1) where clippy knows the types: no unwrap or expect
+# outside tests, no `let _ =` on a Result and no `.ok();` that drops one, no
+# dbg! or todo! left behind. clippy.toml allows unwrap, expect and dbg! in tests.
 [workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+let_underscore_must_use = "deny"
+unused_result_ok = "deny"
+dbg_macro = "deny"
+todo = "deny"
 
 [workspace.lints.rust]
 missing_docs = "warn"
@@ -91,7 +96,7 @@ uuid = { version = "1.29", features = ["v4", "v5", "v7", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 # The scheduler's cron times, in their IANA time zones (W28).
 chrono-tz = "0.10"
-croner = "4"
+croner = "5"
 tokio = { version = "1.54", features = ["full"] }
 # The sandbox (pcx-sandbox): files beneath a root, process groups, the
 # Linux OS sandbox.
@@ -118,6 +123,8 @@ clap = { version = "4.6", features = ["derive"] }
 regex = "1.13"
 # `asm`: the CPU's SHA instructions where it has them, its fastest code elsewhere.
 sha2 = "0.11"
+# A digest in lowercase hex (memory's blob and document keys, a module's content hash).
+hex = "0.4.3"
 # The media type and size of an image by its first bytes (memory's blobs).
 imagesize = "0.15"
 # Memory's blobs on S3 (post-cortex-blobs).
@@ -205,63 +212,65 @@ portpicker = "0.1"
 proptest = "1.12"
 serial_test = { version = "4.0", features = ["async"] }
 
-# Intra-workspace path deps. Versions match [workspace.package].version so a
+# Intra-workspace path deps. Each names its package's own version (only
+# pcx-release takes [workspace.package].version, the release's), so a
 # `cargo publish` from any member resolves siblings on crates.io rather than
 # the local path.
-post-cortex-proto = { version = "0.7.1", path = "crates/post-cortex-proto" }
-post-cortex-core = { version = "0.7.1", path = "crates/post-cortex-core" }
-post-cortex-ports = { version = "0.7.1", path = "crates/post-cortex-ports" }
+post-cortex-proto = { version = "0.7.5", path = "crates/post-cortex-proto" }
+post-cortex-core = { version = "0.7.5", path = "crates/post-cortex-core" }
+post-cortex-ports = { version = "0.7.5", path = "crates/post-cortex-ports" }
 # default-features = false at the workspace level so storage (which only
 # needs the data types) can take it cleanly; consumers that want the BERT
 # stack add `features = ["bert"]` explicitly.
-post-cortex-embeddings = { version = "0.7.1", path = "crates/post-cortex-embeddings", default-features = false }
-post-cortex-storage = { version = "0.7.1", path = "crates/post-cortex-storage" }
-post-cortex-blobs = { version = "0.7.1", path = "crates/post-cortex-blobs" }
-post-cortex-memory = { version = "0.7.1", path = "crates/post-cortex-memory" }
-post-cortex-transport = { version = "0.7.1", path = "crates/post-cortex-transport" }
-pcx-module-api = { version = "0.7.1", path = "crates/pcx-module-api" }
-pcx-module-core = { version = "0.7.1", path = "crates/pcx-module-core" }
+post-cortex-embeddings = { version = "0.7.5", path = "crates/post-cortex-embeddings", default-features = false }
+post-cortex-storage = { version = "0.7.5", path = "crates/post-cortex-storage" }
+post-cortex-blobs = { version = "0.7.5", path = "crates/post-cortex-blobs" }
+post-cortex-memory = { version = "0.7.5", path = "crates/post-cortex-memory" }
+post-cortex-transport = { version = "0.7.5", path = "crates/post-cortex-transport" }
+pcx-module-api = { version = "0.7.5", path = "crates/pcx-module-api" }
+pcx-module-core = { version = "0.7.5", path = "crates/pcx-module-core" }
+pcx-greet = { version = "0.7.5", path = "crates/pcx-greet" }
 # The bindings of other languages to the module core (docs/modules/dynamic.md).
 pyo3 = "0.30"
 napi = { version = "3", default-features = false, features = ["napi9", "async", "tokio_rt"] }
 napi-derive = "3"
 napi-build = "2"
-pcx-tunnel = { version = "0.7.1", path = "crates/pcx-tunnel" }
-pcx-host = { version = "0.7.1", path = "crates/pcx-host" }
-pcx-sandbox = { version = "0.7.1", path = "crates/pcx-sandbox" }
-pcx-module-launcher = { version = "0.7.1", path = "crates/pcx-module-launcher" }
-pcx-approval = { version = "0.7.1", path = "crates/pcx-approval" }
-pcx-dynamic = { version = "0.7.1", path = "crates/pcx-dynamic" }
-pcx-tools-fs = { version = "0.7.1", path = "crates/pcx-tools-fs" }
-pcx-tools-shell = { version = "0.7.1", path = "crates/pcx-tools-shell" }
-pcx-tools-git = { version = "0.7.1", path = "crates/pcx-tools-git" }
-pcx-documents = { version = "0.7.1", path = "crates/pcx-documents" }
-pcx-board = { version = "0.7.1", path = "crates/pcx-board" }
-pcx-chief = { version = "0.7.1", path = "crates/pcx-chief" }
-pcx-kube = { version = "0.7.1", path = "crates/pcx-kube" }
-pcx-nomad = { version = "0.7.1", path = "crates/pcx-nomad" }
-pcx-observe = { version = "0.7.1", path = "crates/pcx-observe" }
-pcx-ops = { version = "0.7.1", path = "crates/pcx-ops" }
-pcx-scheduler = { version = "0.7.1", path = "crates/pcx-scheduler" }
-pcx-mail = { version = "0.7.1", path = "crates/pcx-mail" }
-pcx-http = { version = "0.7.1", path = "crates/pcx-http" }
-pcx-expr = { version = "0.7.1", path = "crates/pcx-expr" }
-pcx-workflow = { version = "0.7.1", path = "crates/pcx-workflow" }
-pcx-skills = { version = "0.7.1", path = "crates/pcx-skills" }
-pcx-telegram = { version = "0.7.1", path = "crates/pcx-telegram" }
-pcx-discord = { version = "0.7.1", path = "crates/pcx-discord" }
-pcx-webhooks = { version = "0.7.1", path = "crates/pcx-webhooks" }
-pcx-openai-compat = { version = "0.7.1", path = "crates/pcx-openai-compat" }
-pcx-provider-zai = { version = "0.7.1", path = "crates/pcx-provider-zai" }
-pcx-provider-openai = { version = "0.7.1", path = "crates/pcx-provider-openai" }
-pcx-provider-openrouter = { version = "0.7.1", path = "crates/pcx-provider-openrouter" }
-pcx-provider-anthropic = { version = "0.7.1", path = "crates/pcx-provider-anthropic" }
-pcx-models = { version = "0.7.1", path = "crates/pcx-models" }
-pcx-agent = { version = "0.7.1", path = "crates/pcx-agent" }
-pcx-context = { version = "0.7.1", path = "crates/pcx-context" }
-pcx-team = { version = "0.7.1", path = "crates/pcx-team" }
-post-cortex-cli = { version = "0.7.1", path = "crates/post-cortex-cli" }
-post-cortex-daemon = { version = "0.7.1", path = "crates/post-cortex-daemon" }
+pcx-tunnel = { version = "0.7.5", path = "crates/pcx-tunnel" }
+pcx-host = { version = "0.7.5", path = "crates/pcx-host" }
+pcx-sandbox = { version = "0.7.5", path = "crates/pcx-sandbox" }
+pcx-module-launcher = { version = "0.7.5", path = "crates/pcx-module-launcher" }
+pcx-approval = { version = "0.7.5", path = "crates/pcx-approval" }
+pcx-dynamic = { version = "0.7.5", path = "crates/pcx-dynamic" }
+pcx-tools-fs = { version = "0.7.5", path = "crates/pcx-tools-fs" }
+pcx-tools-shell = { version = "0.7.5", path = "crates/pcx-tools-shell" }
+pcx-tools-git = { version = "0.7.5", path = "crates/pcx-tools-git" }
+pcx-documents = { version = "0.7.5", path = "crates/pcx-documents" }
+pcx-board = { version = "0.7.5", path = "crates/pcx-board" }
+pcx-chief = { version = "0.7.5", path = "crates/pcx-chief" }
+pcx-kube = { version = "0.7.5", path = "crates/pcx-kube" }
+pcx-nomad = { version = "0.7.5", path = "crates/pcx-nomad" }
+pcx-observe = { version = "0.7.5", path = "crates/pcx-observe" }
+pcx-ops = { version = "0.7.5", path = "crates/pcx-ops" }
+pcx-scheduler = { version = "0.7.5", path = "crates/pcx-scheduler" }
+pcx-mail = { version = "0.7.5", path = "crates/pcx-mail" }
+pcx-http = { version = "0.7.5", path = "crates/pcx-http" }
+pcx-expr = { version = "0.7.5", path = "crates/pcx-expr" }
+pcx-workflow = { version = "0.7.5", path = "crates/pcx-workflow" }
+pcx-skills = { version = "0.7.5", path = "crates/pcx-skills" }
+pcx-telegram = { version = "0.7.5", path = "crates/pcx-telegram" }
+pcx-discord = { version = "0.7.5", path = "crates/pcx-discord" }
+pcx-webhooks = { version = "0.7.5", path = "crates/pcx-webhooks" }
+pcx-openai-compat = { version = "0.7.5", path = "crates/pcx-openai-compat" }
+pcx-provider-zai = { version = "0.7.5", path = "crates/pcx-provider-zai" }
+pcx-provider-openai = { version = "0.7.5", path = "crates/pcx-provider-openai" }
+pcx-provider-openrouter = { version = "0.7.5", path = "crates/pcx-provider-openrouter" }
+pcx-provider-anthropic = { version = "0.7.5", path = "crates/pcx-provider-anthropic" }
+pcx-models = { version = "0.7.5", path = "crates/pcx-models" }
+pcx-agent = { version = "0.7.5", path = "crates/pcx-agent" }
+pcx-context = { version = "0.7.5", path = "crates/pcx-context" }
+pcx-team = { version = "0.7.5", path = "crates/pcx-team" }
+post-cortex-cli = { version = "0.7.5", path = "crates/post-cortex-cli" }
+post-cortex-compose = { version = "0.7.5", path = "crates/post-cortex-compose" }
 
 [profile.dev]
 # No debug info. On macOS a build's debug info stays in its object files
@@ -272,12 +281,23 @@ post-cortex-daemon = { version = "0.7.1", path = "crates/post-cortex-daemon" }
 # line; for lines in a backtrace, CARGO_PROFILE_DEV_DEBUG=line-tables-only.
 debug = false
 
+# Production's build, defined here only (owner 2026-11-21: .cargo/config.toml
+# made it fat LTO). Thin LTO links its units in parallel.
 [profile.release]
 # Surface real bugs hard instead of unwinding through tokio task boundaries.
 panic = "abort"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Staging's build (owner 2026-11-21): production's optimisation without its
+# slow link, so a fix reaches staging in minutes: no LTO, the codegen of a
+# crate on every core, and incremental.
+[profile.staging]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
 
 [profile.bench]
 debug = true   # so flamegraph / pprof can resolve symbols

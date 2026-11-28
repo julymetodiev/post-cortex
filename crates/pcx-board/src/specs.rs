@@ -5,53 +5,73 @@
 //! declining, revoking and listing the decisions to approve, are a
 //! person's only.
 
-use post_cortex_proto::module::{Effect, Rpc, ToolVisibility};
+use pcx_module_api::{Effect, Visibility};
+use post_cortex_proto::module::Rpc;
 
 /// The board's service.
 pub const SERVICE: &str = "pcx.board.v1.Boards";
 
 /// Each RPC of the service, its tool name, and whether only a person
 /// calls it.
-const RPCS: [(&str, &str, bool, Effect); 15] = [
-    ("CreateBoard", "board_create", false, Effect::Write),
-    ("UpdateBoard", "board_update", true, Effect::Write),
-    ("ListBoards", "board_list", false, Effect::Read),
-    ("AddTask", "task_add", false, Effect::Write),
-    ("UpdateTask", "task_update", false, Effect::Write),
-    ("MoveTask", "task_move", false, Effect::Write),
-    ("ListTasks", "task_list", false, Effect::Read),
-    ("GetTask", "task_get", false, Effect::Read),
-    ("AddComment", "comment", false, Effect::Write),
-    ("Decide", "decide", false, Effect::Write),
-    ("ApproveDecision", "approve_decision", true, Effect::Write),
-    ("RevokeApproval", "revoke_approval", true, Effect::Write),
-    ("DeclineDecision", "decline_decision", true, Effect::Write),
+const RPCS: [(&str, &str, Visibility, Effect); 15] = [
+    (
+        "CreateBoard",
+        "board_create",
+        Visibility::Both,
+        Effect::Write,
+    ),
+    (
+        "UpdateBoard",
+        "board_update",
+        Visibility::App,
+        Effect::Write,
+    ),
+    ("ListBoards", "board_list", Visibility::Both, Effect::Read),
+    ("AddTask", "task_add", Visibility::Both, Effect::Write),
+    ("UpdateTask", "task_update", Visibility::Both, Effect::Write),
+    ("MoveTask", "task_move", Visibility::Both, Effect::Write),
+    ("ListTasks", "task_list", Visibility::Both, Effect::Read),
+    ("GetTask", "task_get", Visibility::Both, Effect::Read),
+    ("AddComment", "comment", Visibility::Both, Effect::Write),
+    ("Decide", "decide", Visibility::Both, Effect::Write),
+    (
+        "ApproveDecision",
+        "approve_decision",
+        Visibility::App,
+        Effect::Write,
+    ),
+    (
+        "RevokeApproval",
+        "revoke_approval",
+        Visibility::App,
+        Effect::Write,
+    ),
+    (
+        "DeclineDecision",
+        "decline_decision",
+        Visibility::App,
+        Effect::Write,
+    ),
     (
         "WithdrawDecision",
         "withdraw_decision",
-        false,
+        Visibility::Both,
         Effect::Write,
     ),
-    ("ListDecisions", "decision_list", true, Effect::Read),
+    (
+        "ListDecisions",
+        "decision_list",
+        Visibility::App,
+        Effect::Read,
+    ),
 ];
 
 /// The gRPC path of `method` of the service.
 pub fn path(method: &str) -> String {
-    format!("/{SERVICE}/{method}")
+    pcx_module_api::rpc_path(SERVICE, method)
 }
 
 /// Every RPC of the module, as its manifest names it.
 pub fn rpcs() -> Vec<Rpc> {
-    RPCS.iter()
-        .map(|(method, tool, person_only, effect)| Rpc {
-            method: path(method),
-            tool: (*tool).to_string(),
-            visibility: if *person_only {
-                vec![ToolVisibility::App.into()]
-            } else {
-                Vec::new()
-            },
-            effect: (*effect).into(),
-        })
-        .collect()
+    pcx_module_api::rpcs(SERVICE, &RPCS)
 }

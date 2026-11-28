@@ -107,7 +107,7 @@ async fn discord() -> (HttpRest, Arc<Seen>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await });
-    let rest = HttpRest::new(&format!("http://{address}/"), TOKEN).unwrap();
+    let rest = HttpRest::new(&format!("http://{address}/"), TOKEN, "1.2.3").unwrap();
     (rest, seen)
 }
 
@@ -183,7 +183,7 @@ async fn a_refusal_says_why_and_never_the_token() {
     );
 
     // A server that is not there.
-    let nowhere = HttpRest::new("http://127.0.0.1:1", TOKEN).unwrap();
+    let nowhere = HttpRest::new("http://127.0.0.1:1", TOKEN, "1.2.3").unwrap();
     let unreachable = nowhere.me().await.unwrap_err();
     assert_eq!(unreachable.kind, ModuleErrorKind::Unavailable);
     for error in [refused, missing, token, unreachable] {
@@ -209,7 +209,7 @@ async fn live_the_server_is_read_as_discord_sends_it() {
 
     let token = std::env::var("DISCORD_BOT_TOKEN").unwrap();
     let guild = std::env::var("DISCORD_GUILD_ID").unwrap();
-    let rest = HttpRest::new(crate::domain::API_URL, &token).unwrap();
+    let rest = HttpRest::new(crate::domain::API_URL, &token, "1.2.3").unwrap();
     let channels = rest.channels(&guild).await.unwrap();
     assert!(!channels.is_empty());
     let named: Vec<Channel> = channels

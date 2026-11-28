@@ -6,7 +6,7 @@
 //! so an import reads it twice, a preview pass and then the write pass,
 //! without holding it in memory.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tempfile::TempPath;
 use tokio::io::AsyncWriteExt;
@@ -35,6 +35,24 @@ impl ArchiveFile {
     /// It cannot be opened.
     pub fn open(&self) -> Result<std::fs::File, TransferError> {
         Ok(std::fs::File::open(&self.path)?)
+    }
+
+    /// Where the file is.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// A temporary file of its own, deleted with it, that the caller writes
+    /// before reading it as an archive.
+    ///
+    /// # Errors
+    /// The temporary file cannot be created.
+    pub fn temporary() -> Result<Self, TransferError> {
+        let path = tempfile::NamedTempFile::new()?.into_temp_path();
+        Ok(Self {
+            path: path.to_path_buf(),
+            _spooled: Some(path),
+        })
     }
 }
 

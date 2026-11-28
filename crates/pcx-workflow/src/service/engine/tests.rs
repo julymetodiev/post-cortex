@@ -180,7 +180,7 @@ async fn an_event_whose_filter_holds_starts_its_workflow() {
     engine.heard(&moved("board", "ana"));
     let mut runs = Vec::new();
     for _ in 0..200 {
-        runs = engine.runs("too-many-tasks", 0).await.unwrap();
+        runs = engine.runs("too-many-tasks", 0, "", 0).await.unwrap().0;
         if !runs.is_empty() {
             break;
         }
@@ -267,14 +267,14 @@ async fn a_filter_reads_the_payload_of_an_event_of_a_module_the_workflow_reaches
     engine.heard(&post("help"));
     let mut runs = Vec::new();
     for _ in 0..200 {
-        runs = engine.runs("too-many-tasks", 0).await.unwrap();
+        runs = engine.runs("too-many-tasks", 0, "", 0).await.unwrap().0;
         if !runs.is_empty() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let runs_after = engine.runs("too-many-tasks", 0).await.unwrap();
+    let runs_after = engine.runs("too-many-tasks", 0, "", 0).await.unwrap().0;
     assert_eq!(runs_after.len(), 1, "the help forum's post only");
     let ended = settled(&engine, &runs[0].id, false).await;
     let fired = ended.data.trigger.unwrap().event.unwrap();
@@ -352,7 +352,12 @@ async fn a_dry_run_reads_for_real_answers_its_writes_and_keeps_nothing() {
     assert_eq!(add.status, i32::from(StepStatus::Succeeded));
     assert!(add.output.is_some(), "its response's zero values");
     assert!(
-        engine.runs("too-many-tasks", 0).await.unwrap().is_empty(),
+        engine
+            .runs("too-many-tasks", 0, "", 0)
+            .await
+            .unwrap()
+            .0
+            .is_empty(),
         "nothing kept"
     );
     assert!(engine.ports.workflows.all().await.unwrap().is_empty());
@@ -429,36 +434,4 @@ async fn a_workflow_is_deleted_once_no_run_of_it_is_open_and_starts_no_more() {
     );
     assert_eq!(start().await.err().unwrap().kind, ModuleErrorKind::NotFound);
     assert!(engine.ports.runs.get(&run.id).await.unwrap().is_some());
-}
-
-#[tokio::test]
-async fn a_list_of_workflows_reads_each_ones_newest_run() {
-    let docs = docs();
-    kept(&docs, &workflow()).await;
-    let engine = engine(&docs, board(3));
-    let runs = engine.runs_port();
-    assert!(runs.of("too-many-tasks", 1).await.unwrap().is_empty());
-    let mut started = Vec::new();
-    for _ in 0..2 {
-        let run = engine
-            .start(
-                "too-many-tasks",
-                &Start::Manual,
-                Fired::default(),
-                &Input::Map(input(1)),
-                None,
-            )
-            .await
-            .unwrap();
-        settled(&engine, &run.id, false).await;
-        started.push(run.id);
-    }
-    let last = runs.of("too-many-tasks", 1).await.unwrap();
-    assert_eq!(
-        last.iter().map(|r| &r.id).collect::<Vec<_>>(),
-        [&started[1]]
-    );
-    let ended = runs.ended("too-many-tasks", 5).await.unwrap();
-    assert_eq!(ended.len(), 2);
-    assert!(runs.of("another", 5).await.unwrap().is_empty());
 }

@@ -11,7 +11,7 @@
 //! module's new sessions in its workspace ([`Sessions`], over memory in
 //! [`HostSessions`]); the days of a log of documents ([`days`]); and every
 //! workspace of the host, for a module's own work across them
-//! ([`every_workspace`]).
+//! ([`workspaces`], [`every_workspace`]).
 
 #![forbid(unsafe_code)]
 
@@ -30,4 +30,4 @@ pub use ports::{Documents, Page, Sessions};
 pub use sessions::HostSessions;
 pub use shared::SharedDocuments;
 pub use typed::{Item, Paged, Typed};
-pub use workspaces::every_workspace;
+pub use workspaces::{every_workspace, workspaces};

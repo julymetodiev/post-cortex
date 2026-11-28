@@ -153,6 +153,7 @@ async fn card_conflicts_show_both_heads() {
         ExportType::Full,
         CompressionType::None,
         chrono::Utc::now(),
+        "1.2.3",
     );
     export.workspaces.push(ExportedWorkspace {
         id: ws,
@@ -192,7 +193,11 @@ async fn card_conflicts_show_both_heads() {
         ..Default::default()
     };
     let preview = preview_of(&target, &export, &skip).await.unwrap();
-    let conflict = preview.conflicts.iter().find(|c| c.kind == "card").unwrap();
+    let conflict = preview
+        .conflicts
+        .iter()
+        .find(|c| c.kind == ConflictKind::Card)
+        .unwrap();
     assert_eq!(conflict.resolution, ConflictResolution::Keep);
     let heads = conflict.card.as_ref().unwrap();
     assert_eq!(
@@ -217,7 +222,11 @@ async fn card_conflicts_show_both_heads() {
         ..skip
     };
     let preview = preview_of(&target, &export, &newer).await.unwrap();
-    let conflict = preview.conflicts.iter().find(|c| c.kind == "card").unwrap();
+    let conflict = preview
+        .conflicts
+        .iter()
+        .find(|c| c.kind == ConflictKind::Card)
+        .unwrap();
     assert_eq!(conflict.resolution, ConflictResolution::Keep);
 }
 

@@ -1,0 +1,17 @@
+[package]
+name = "pcx-release"
+# The release version, this crate's own (docs/ARCHITECTURE.md section 3):
+# outside the workspace's manifest, whose every change compiles every crate.
+version = "0.7.12"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "The release version of post-cortex, read only by its binaries."
+keywords = ["pcx", "post-cortex", "release"]
+categories = ["development-tools"]
+documentation = "https://docs.rs/pcx-release"
+
+[lints]
+workspace = true

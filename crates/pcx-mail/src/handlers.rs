@@ -13,7 +13,7 @@ use post_cortex_proto::mail::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::module::{Shared, running};
+use crate::module::Shared;
 
 /// The service's handlers.
 pub struct Handlers {
@@ -25,7 +25,7 @@ pub struct Handlers {
 impl Mail for Handlers {
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SentRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let sent = running
             .service(&docs)
@@ -36,7 +36,7 @@ impl Mail for Handlers {
 
     async fn test(&self, request: Request<TestRequest>) -> Result<Response<SentRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let sent = running
             .service(&docs)
@@ -50,7 +50,7 @@ impl Mail for Handlers {
         request: Request<ListLogRequest>,
     ) -> Result<Response<LogPage>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let page = running
             .service(&docs)
@@ -64,7 +64,7 @@ impl Mail for Handlers {
         request: Request<ListTemplatesRequest>,
     ) -> Result<Response<TemplateList>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         Ok(Response::new(
             running.service(&docs).list_templates().await?,
@@ -76,7 +76,7 @@ impl Mail for Handlers {
         request: Request<GetTemplateRequest>,
     ) -> Result<Response<TemplateRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let template = running
             .service(&docs)
@@ -90,7 +90,7 @@ impl Mail for Handlers {
         request: Request<SaveTemplateRequest>,
     ) -> Result<Response<TemplateRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let saved = running
             .service(&docs)
@@ -104,7 +104,7 @@ impl Mail for Handlers {
         request: Request<PreviewTemplateRequest>,
     ) -> Result<Response<Filled>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let filled = running
             .service(&docs)

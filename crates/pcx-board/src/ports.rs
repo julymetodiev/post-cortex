@@ -100,6 +100,8 @@ pub enum BoardEvent {
         task: String,
         /// Who approved it.
         approved_by: String,
+        /// The text they amended it to; none: as it was.
+        amended: Option<String>,
     },
     /// A person declined a decision (`board.decision_declined`).
     DecisionDeclined {
@@ -109,6 +111,8 @@ pub enum BoardEvent {
         task: String,
         /// The person who declined it.
         declined_by: String,
+        /// Why; none: no reason given.
+        note: Option<String>,
     },
 }
 

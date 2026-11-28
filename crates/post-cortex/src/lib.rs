@@ -21,7 +21,7 @@
 //! | Embedding engine + HNSW | [`post_cortex_embeddings`] |
 //! | Full memory orchestrator, its tools and module | [`post_cortex_memory`] |
 //! | MCP server over the module host | [`post_cortex_transport`] |
-//! | Running daemon + `pcx` CLI | [`post_cortex_daemon`] |
+//! | Running daemon + `pcx` CLI | [`post_cortex_compose`] |
 //!
 //! This facade is for **end-to-end consumers** (e.g. integration
 //! tests, sample apps) that want the entire surface without picking.
@@ -57,13 +57,13 @@ pub use post_cortex_transport as transport;
 /// Daemon runtime (axum + tonic + rmcp). Pulled in transitively
 /// by depending on this crate; reach individual pieces under
 /// `post_cortex::daemon::*`. The `pcx` CLI binary is shipped by
-/// `post-cortex-daemon` directly via its `[[bin]]` entry — depend on
-/// that crate (not this facade) if you only want to run the daemon.
-pub use post_cortex_daemon::daemon;
+/// `post-cortex-daemon` (`cargo install post-cortex-daemon`), which
+/// gives it its release version.
+pub use post_cortex_compose::daemon;
 
 /// The composition root: open the adapters a configuration names and build
 /// [`Memory`] over them (`compose::open_memory`).
-pub use post_cortex_daemon::compose;
+pub use post_cortex_compose::compose;
 
 /// Re-export the proto wire types under `post_cortex::proto`.
 pub use post_cortex_proto as proto;

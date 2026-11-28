@@ -112,11 +112,6 @@ impl Runner {
         });
     }
 
-    /// Stop looking, and end the scripts that run.
-    pub fn stop(&self) {
-        self.stop.cancel();
-    }
-
     /// How the job named `name` stands, in whichever workspace has it. The
     /// scheduler reads it in its own name: the answer says whether a job of
     /// that name runs, and nothing else of it.
@@ -228,6 +223,13 @@ impl Runner {
             }
             runner.running.lock().remove(&job.document.id);
         });
+    }
+}
+
+impl pcx_module_api::Stop for Runner {
+    /// Stop looking, and end the scripts that run.
+    fn stop(&self) {
+        self.stop.cancel();
     }
 }
 

@@ -10,14 +10,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
+use pcx_module_api::Visibility;
 use pcx_module_api::grpc::GrpcChannel;
 use pcx_module_api::{
     API_VERSION, Capability, Effect, Event, HostContext, Manifest, Module, ModuleError,
-    ModuleErrorKind, ModuleHost, ModuleKind, Outcome, Resource, Scope, ToolOutput, ToolSpec,
+    ModuleErrorKind, ModuleHost, ModuleKind, Outcome, Scope, ToolOutput, ToolSpec,
 };
 use post_cortex_core::core::document::{DocumentKind, KindDeclaration};
 use post_cortex_ports::{DocumentKinds, KindsError};
-use post_cortex_proto::module::{EmittedEvent, Rpc, ToolVisibility};
+use post_cortex_proto::module::EmittedEvent;
 use serde_json::Value;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -93,11 +94,12 @@ impl MemoryModule {
     /// The module's id.
     pub const ID: &'static str = "post-cortex.memory";
 
-    /// The module over `memory`, its tools built once.
+    /// The module over `memory`, its tools built once; `version`: the
+    /// release it is built in (docs/ARCHITECTURE.md section 3).
     ///
     /// # Errors
     /// A tool's argument schema could not be built.
-    pub fn new(memory: Arc<Memory>) -> Result<Self, SchemaError> {
+    pub fn new(memory: Arc<Memory>, version: &str) -> Result<Self, SchemaError> {
         Ok(Self {
             memory,
             manifest: Manifest {
@@ -108,7 +110,7 @@ impl MemoryModule {
                     "Records, search, the graph, documents and blobs: the workspace's memory."
                         .to_string(),
                 id: Self::ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Memory.into(),
                 events: events::subscriptions(),
@@ -158,15 +160,13 @@ impl MemoryModule {
         }];
         self.manifest.rpcs = RPCS
             .iter()
-            .map(|(service, method, tool, effect)| Rpc {
-                method: format!("/{service}/{method}"),
-                tool: (*tool).to_string(),
-                visibility: if tool.is_empty() {
-                    Vec::new()
+            .map(|&(service, method, tool, effect)| {
+                let visibility = if tool.is_empty() {
+                    Visibility::Both
                 } else {
-                    vec![ToolVisibility::Model.into()]
-                },
-                effect: (*effect).into(),
+                    Visibility::Model
+                };
+                pcx_module_api::rpc(service, method, tool, visibility, effect)
             })
             .collect();
         self.services = Some(service);
@@ -315,7 +315,7 @@ impl Module for MemoryModule {
             reach,
             person,
         };
-        match dispatch(&self.memory, tool, input, &caller).await {
+        match dispatch(&self.memory, tool, input, &caller, &self.manifest.version).await {
             Some(outcome) => outcome.map_err(ModuleError::from),
             None => Err(ModuleError::new(
                 ModuleErrorKind::NotFound,
@@ -337,20 +337,17 @@ impl Module for MemoryModule {
         self.services.clone()
     }
 
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("memory serves no resource {uri}"),
-        ))
-    }
-
     /// Tell the warm-up to stop and wait for it to finish the session it
     /// is on (no query or commit is cut off; it is aborted only past
     /// `WARM_UP_DEADLINE`), then write every session before the process
-    /// ends.
+    /// ends. A transfer job queued or running stops with the process; the
+    /// instance fails it when it next starts (docs/memory.md, transfer jobs).
     async fn stop(&self) -> Result<(), ModuleError> {
         if let Some(announcing) = self.announcing.lock().take() {
             announcing.cancel();
+        }
+        if self.memory.transfer.transferring() {
+            warn!("A transfer job is queued or running: it stops here and fails at the next start");
         }
         let warm_up = self.warm_up.lock().take();
         if let Some((mut task, stop)) = warm_up {

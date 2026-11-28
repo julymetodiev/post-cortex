@@ -102,7 +102,7 @@ mod tests {
     /// The view fits the module's RPCs, as the host checks it at load.
     #[test]
     fn the_view_fits_the_rpcs() {
-        let module = crate::SkillsModule::new();
+        let module = crate::SkillsModule::new("0.0.0");
         pcx_module_api::view::check(module.manifest()).unwrap();
         assert_eq!(views().len(), 1);
     }

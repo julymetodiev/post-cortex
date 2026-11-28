@@ -184,7 +184,7 @@ async fn history(
 /// the card with both latest versions.
 #[tokio::test]
 async fn cards_and_messages_round_trip_between_systems() {
-    use crate::capabilities::ConflictResolution;
+    use post_cortex_core::archive::{ConflictKind, ConflictResolution};
     use post_cortex_core::core::card::CardScope;
 
     let sources = backends().await;
@@ -326,7 +326,7 @@ async fn cards_and_messages_round_trip_between_systems() {
         let preview = other.mem.transfer.preview_data(&all, &skip).await.unwrap();
         assert_eq!(preview.messages_new, 2, "{name}");
         assert!(preview.conflicts.iter().any(|c| {
-            c.kind == "card"
+            c.kind == ConflictKind::Card
                 && c.id == ws
                 && c.resolution == ConflictResolution::Keep
                 && c.card

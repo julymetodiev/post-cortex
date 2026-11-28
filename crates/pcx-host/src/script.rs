@@ -238,5 +238,5 @@ impl Module for ScriptModule {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;

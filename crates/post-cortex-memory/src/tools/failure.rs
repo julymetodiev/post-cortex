@@ -434,8 +434,14 @@ impl From<TransferError> for Failure {
             TransferError::Archive(_) | TransferError::TooLarge(_) | TransferError::Empty => {
                 Kind::InvalidArgument
             }
-            TransferError::File(_) => Kind::Unavailable,
-            TransferError::Task(_) => Kind::Internal,
+            TransferError::File(_) | TransferError::Stopped => Kind::Unavailable,
+            TransferError::Task(_) | TransferError::Failed(_) => Kind::Internal,
+            // A staged import is started once: then it is no longer one.
+            TransferError::JobNotFound(_)
+            | TransferError::StagedNotFound(_)
+            | TransferError::AlreadyStarted { .. }
+            | TransferError::ExportGone(_) => Kind::NotFound,
+            TransferError::NotExported(_) => Kind::FailedPrecondition,
         };
         of(kind, &e)
     }

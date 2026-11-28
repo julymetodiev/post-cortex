@@ -17,7 +17,7 @@ use post_cortex_proto::workflow::{Run, RunStatus, StateEntry, Step};
 
 use crate::adapters::documents::kept;
 use crate::domain::{OPEN, RUN_KIND, STATE_KIND, STEP_KIND, kind, open};
-use crate::ports::{Kept, Runs, State};
+use crate::ports::{Kept, Listing, Runs, State};
 
 /// The runs, their journals and the stores over `pcx-documents`.
 pub struct DocumentRuns {
@@ -42,25 +42,22 @@ impl DocumentRuns {
         Typed::new(self.docs.as_ref(), kind(STATE_KIND))
     }
 
-    /// At most `limit` of the runs of `workflow` that `keep` keeps, the
-    /// most recently changed first.
-    async fn of_workflow(
+    /// At most `limit` of the runs whose `fields` are `example`'s (none:
+    /// every run) that `keep` keeps, after run `before`, the most recently
+    /// changed first, and whether more follow.
+    async fn listed(
         &self,
-        workflow: &str,
+        (example, fields): (&Run, &[&str]),
+        before: Option<&str>,
         limit: usize,
         keep: impl Fn(&Run) -> bool + Send + Sync,
-    ) -> Result<Vec<Kept<Run>>, ModuleError> {
-        let example = Run {
-            workflow: workflow.to_string(),
-            ..Default::default()
-        };
-        let (runs, _) = self
+    ) -> Result<(Vec<Kept<Run>>, bool), ModuleError> {
+        let matching = (!fields.is_empty()).then_some((example, fields));
+        let (runs, more) = self
             .runs()
-            .after(Some((&example, &["workflow"][..])), None, limit, |item| {
-                keep(&item.data)
-            })
+            .after(matching, before, limit, |item| keep(&item.data))
             .await?;
-        Ok(runs.into_iter().map(kept).collect())
+        Ok((runs.into_iter().map(kept).collect(), more))
     }
 }
 
@@ -87,12 +84,38 @@ impl Runs for DocumentRuns {
         Ok(self.runs().find(id).await?.map(kept))
     }
 
-    async fn of(&self, workflow: &str, limit: usize) -> Result<Vec<Kept<Run>>, ModuleError> {
-        self.of_workflow(workflow, limit, |_| true).await
+    async fn of(&self, listing: Listing<'_>) -> Result<(Vec<Kept<Run>>, bool), ModuleError> {
+        // Read by the keys it names: a run's workflow, its status.
+        let example = Run {
+            workflow: listing.workflow.unwrap_or_default().to_string(),
+            status: listing.status.map_or(0, i32::from),
+            ..Default::default()
+        };
+        let fields: Vec<&str> = [
+            listing.workflow.map(|_| "workflow"),
+            listing.status.map(|_| "status"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        self.listed(
+            (&example, fields.as_slice()),
+            listing.before,
+            listing.limit,
+            |_| true,
+        )
+        .await
     }
 
     async fn ended(&self, workflow: &str, count: usize) -> Result<Vec<Kept<Run>>, ModuleError> {
-        self.of_workflow(workflow, count, |run| !open(run)).await
+        let example = Run {
+            workflow: workflow.to_string(),
+            ..Default::default()
+        };
+        let (runs, _) = self
+            .listed((&example, &["workflow"][..]), None, count, |run| !open(run))
+            .await?;
+        Ok(runs)
     }
 
     async fn open(&self) -> Result<Vec<Kept<Run>>, ModuleError> {

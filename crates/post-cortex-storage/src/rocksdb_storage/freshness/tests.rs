@@ -119,7 +119,10 @@ async fn an_unreadable_row_is_corrupt() {
     let dir = tempdir().unwrap();
     let storage = RealRocksDBStorage::new(dir.path()).await.unwrap();
     storage.db.put(b"source_ref:bad", b"\x00\x07junk").unwrap();
-    let err = storage.check_freshness("bad", b"h").await.unwrap_err();
+    let err = storage
+        .check_freshness_semantic("bad", b"h", None, None)
+        .await
+        .unwrap_err();
     assert!(err.is_corrupt(), "{err:#}");
     let err = storage
         .check_freshness_batch(vec![("bad".into(), b"h".to_vec(), None, None)])

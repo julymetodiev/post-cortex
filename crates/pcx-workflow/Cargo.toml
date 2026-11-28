@@ -1,6 +1,6 @@
 [package]
 name = "pcx-workflow"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "workflow", "cel", "automation"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-workflow"
 
-[[bin]]
-name = "pcx-workflow"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true
@@ -41,8 +38,6 @@ rayon.workspace = true
 serde_json.workspace = true
 # The bus's payloads (the module API's well-known types).
 pbjson-types.workspace = true
-# A dry run's blobs, named as memory names them.
-sha2.workspace = true
 
 [dev-dependencies]
 # Its templates are made workflows and checked against its tools.

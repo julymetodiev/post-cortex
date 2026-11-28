@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
+//! The object store adapters: blobs and transfers.
+//!
 //! The blob adapter (ARCHITECTURE section 5, `BlobStore`; W24): a blob is
 //! the object `[<prefix>/]<workspace>/<sha256>` of an object store (any S3
 //! endpoint, under a prefix when several stores share a bucket: a cloud
@@ -8,8 +10,16 @@
 //! height and the time it was put user metadata. The daemon's composition
 //! opens it with the endpoint, bucket and region of its configuration and
 //! the keys of its environment.
+//!
+//! The transfer adapter ([`ObjectTransfers`], docs/memory.md transfer jobs:
+//! `TransferStore`): the jobs' records and files under `transfers/` of a
+//! local directory, an S3 bucket or memory.
 
 #![forbid(unsafe_code)]
+
+mod transfers;
+
+pub use transfers::ObjectTransfers;
 
 use std::sync::Arc;
 
@@ -68,8 +78,37 @@ impl std::fmt::Debug for S3Config {
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
     /// The configuration does not make an S3 client.
-    #[error("the blob store's S3 configuration: {0}")]
+    #[error("the object store's S3 configuration: {0}")]
     Config(String),
+    /// The local directory of a store cannot be made or opened.
+    #[error("the object store's directory {directory}: {reason}")]
+    Directory {
+        /// The directory.
+        directory: String,
+        /// Why.
+        reason: String,
+    },
+}
+
+/// The S3 bucket `config` names, under its prefix (path-style requests, as
+/// S3-compatible servers take them).
+fn s3_store(config: &S3Config) -> Result<Arc<dyn ObjectStore>, OpenError> {
+    let store = AmazonS3Builder::new()
+        .with_endpoint(&config.endpoint)
+        .with_bucket_name(&config.bucket)
+        .with_region(&config.region)
+        .with_access_key_id(&config.access_key)
+        .with_secret_access_key(&config.secret_key)
+        .with_virtual_hosted_style_request(false)
+        .with_allow_http(config.endpoint.starts_with("http://"))
+        .build()
+        .map_err(|e| OpenError::Config(e.to_string()))?;
+    let prefix = config.prefix.trim_matches('/');
+    Ok(if prefix.is_empty() {
+        Arc::new(store)
+    } else {
+        Arc::new(PrefixStore::new(store, prefix))
+    })
 }
 
 /// Blobs as the objects of an object store.
@@ -84,23 +123,9 @@ impl ObjectBlobs {
     /// # Errors
     /// The configuration does not make a client.
     pub fn s3(config: &S3Config) -> Result<Self, OpenError> {
-        let store = AmazonS3Builder::new()
-            .with_endpoint(&config.endpoint)
-            .with_bucket_name(&config.bucket)
-            .with_region(&config.region)
-            .with_access_key_id(&config.access_key)
-            .with_secret_access_key(&config.secret_key)
-            .with_virtual_hosted_style_request(false)
-            .with_allow_http(config.endpoint.starts_with("http://"))
-            .build()
-            .map_err(|e| OpenError::Config(e.to_string()))?;
-        let prefix = config.prefix.trim_matches('/');
-        let store: Arc<dyn ObjectStore> = if prefix.is_empty() {
-            Arc::new(store)
-        } else {
-            Arc::new(PrefixStore::new(store, prefix))
-        };
-        Ok(Self { store })
+        Ok(Self {
+            store: s3_store(config)?,
+        })
     }
 
     /// Blobs kept in memory, for tests.

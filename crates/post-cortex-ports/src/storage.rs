@@ -50,7 +50,7 @@ pub use events::{EventCursors, EventLog};
 pub use freshness::{FreshnessStore, InvalidationScope, StaleEntryInfo};
 pub use messages::MessageStore;
 pub use sessions::{SessionChanges, SessionStore};
-pub use stores::Stores;
+pub use stores::{Backend, Stores};
 pub use vectors::VectorStore;
 pub use workspaces::{StoredWorkspace, WorkspaceStore, WorkspaceUpdate};
 

@@ -95,6 +95,17 @@ pub struct ModuleError {
 }
 
 impl ModuleError {
+    /// That module `module` serves no resource at `uri` (`NotFound`): what a
+    /// module without views answers, and what a process's resource read
+    /// answers when it serves none.
+    #[must_use]
+    pub fn no_resource(module: &str, uri: &str) -> Self {
+        Self::new(
+            ModuleErrorKind::NotFound,
+            format!("{module} serves no resource {uri}"),
+        )
+    }
+
     /// An error of `kind`, without details.
     pub fn new(kind: ModuleErrorKind, message: impl Into<String>) -> Self {
         Self {

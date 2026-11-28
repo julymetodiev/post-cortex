@@ -208,7 +208,10 @@ async fn test_register_source_creates_then_updates_single_row() {
         .register_source(session, reference(b"h1"))
         .await
         .unwrap();
-    let first = storage.check_freshness(&entry_id, b"h1").await.unwrap();
+    let first = storage
+        .check_freshness_semantic(&entry_id, b"h1", None, None)
+        .await
+        .unwrap();
     assert_eq!(
         first.status,
         FreshnessStatus::Fresh,
@@ -219,7 +222,10 @@ async fn test_register_source_creates_then_updates_single_row() {
         .register_source(session, reference(b"h2"))
         .await
         .unwrap();
-    let second = storage.check_freshness(&entry_id, b"h2").await.unwrap();
+    let second = storage
+        .check_freshness_semantic(&entry_id, b"h2", None, None)
+        .await
+        .unwrap();
     assert_eq!(
         second.status,
         FreshnessStatus::Fresh,

@@ -8,12 +8,11 @@
 //! models), and sends each request to the endpoint.
 
 use async_trait::async_trait;
-use parking_lot::RwLock;
 use pcx_module_api::model::{
     KeyedProvider, Listed, ModelFailure, ModelFailureKind, ModelInfo, ModelProvider, ModelRequest,
     ModelRun, Table,
 };
-use pcx_module_api::{ModuleError, ModuleErrorKind, Scope};
+use pcx_module_api::{ModuleError, ModuleErrorKind, Scope, Slot};
 use serde_json::{Map, Value};
 
 use crate::{Codes, Endpoint, body};
@@ -39,7 +38,7 @@ pub struct Provider {
     codes: Codes,
     table: Table,
     listing: Listing,
-    endpoint: RwLock<Option<Endpoint>>,
+    endpoint: Slot<Endpoint>,
     /// Its listing: the table's until its API's is in.
     models: Listed,
 }
@@ -56,7 +55,7 @@ impl Provider {
             codes,
             table,
             listing,
-            endpoint: RwLock::new(None),
+            endpoint: Slot::new(id),
             models: Listed::new(models),
         }
     }
@@ -77,12 +76,9 @@ impl ModelProvider for Provider {
         scope: &Scope,
         request: ModelRequest,
     ) -> Result<ModelRun, ModelFailure> {
-        let endpoint = self.endpoint.read().clone().ok_or_else(|| {
-            ModelFailure::new(
-                ModelFailureKind::Unavailable,
-                format!("{} has not started", self.id),
-            )
-        })?;
+        let endpoint = self
+            .endpoint
+            .get_or(|why| ModelFailure::new(ModelFailureKind::Unavailable, why))?;
         endpoint.generate(scope, &body(&request, &self.wire)?).await
     }
 }
@@ -95,12 +91,12 @@ impl KeyedProvider for Provider {
         let (listing, lists) = (self.listing, endpoint.clone());
         let served = async move { lists.models().await.map(|l| listing(&l)) };
         self.models.begin(self.id, self.table.clone(), served);
-        *self.endpoint.write() = Some(endpoint);
+        self.endpoint.put(endpoint);
         Ok(())
     }
 
     fn stop(&self) {
-        *self.endpoint.write() = None;
+        self.endpoint.clear();
         self.models.stop();
     }
 }

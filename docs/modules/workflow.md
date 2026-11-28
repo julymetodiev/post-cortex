@@ -40,7 +40,9 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
   - `model`: one call of a model with a prompt template and an output `Schema`, no tools: to
     classify, extract or sum up. The model answers through one forced tool whose input schema
     is the output `Schema` (the model's tool call is the one JSON edge, host.md); an answer that
-    does not fit fails the block;
+    does not fit, or none through the tool, fails the block with the kind `answer`, and a
+    `model` block is retried as a read is (it changes nothing outside: owner 2026-11-21, one
+    answer out of its schema failed whole runs), so its `retry` asks the model again;
   - `agent`: a turn of a team member (or the host's agent) with its own tools, under its own
     grants, its prompt a template and its result a `Schema`, as `model`. A member's turn is
     asked of the team (`ModuleHost::turns_of`, the team's own turns: the member's role, skills,
@@ -75,7 +77,12 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
     approves: a board decision on the run's task with a risk, as `ops` does; the decision's
     answer is the block's output. With `person` (owner 2026-11-14) only a person approves
     it, whatever the team's trust: the decision's `pcx.team.v1.Stakes.person`, as ops' revert
-    (a ban of a Discord member, `discord.md`);
+    (a ban of a Discord member, `discord.md`). A person may approve it amended
+    (`Decision.amended`, `board.md`): a block after it uses `steps.<id>.amended` when it is
+    set, else its own draft. A text drafted, asked and declined is drafted again in rounds
+    the graph spells out (owner 2026-11-20; the graph has no cycles): draft1, approval1, its
+    `error` edge to draft2, which reads why (`steps.approval1.message`), approval2, and so on;
+    the last one declined ends the run;
   - errors: every block has `retry` (attempts, backoff from 1 s doubling, at most 1 h) and a
     `timeout`; an `error` edge from a block takes the run on when the block fails after its
     retries, its output the failure (`kind`, `message`); a workflow with the trigger `event`
@@ -119,7 +126,7 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
   `for_each` the list of its body's outputs (`Graph.output`), `item` and `index` in the body
   (an inner one's hide an outer's); a `parallel` the list of its branches' outputs (`first`:
   the one); a `wait` the event it waited for, else null; an `approval` the board's
-  `Decision`; a `state_get` its value (`dyn`). After an `error` edge `steps.<id>` is a
+  `Decision` (approved: `approved_by`, and `amended` when the person amended it); a `state_get` its value (`dyn`). After an `error` edge `steps.<id>` is a
   `Failure` (`kind`, `message`); a trigger gives `trigger` (a `Fired`). A block reads what every
   edge into it carries with one type.
 - *Calls*: a called workflow's signature is read from its latest version, checked with the same
@@ -155,8 +162,9 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
   the module starts, so an approval made meanwhile is not lost.
 - *Declined* (owner 2026-11-11): the board emits `board.decision_declined` when a person
   declines a decision (`board.md`). An `approval` step that waits on it fails with the kind
-  `declined` ("declined by <person>"), so its `error` edge runs, or the run fails; read again
-  at start as an approval is. Declined grants are kept as declined (`Asked.declined_by`):
+  `declined` ("declined by <person>", and ": <note>" when they gave why, owner
+  2026-11-20), so its `error` edge runs, or the run fails; read again at start as an
+  approval is. Declined grants are kept as declined (`Asked.declined_by`):
   the workflow stays as it was approved (a new one: not approved), no one is asked again
   when the module starts, and writing the workflow again asks again.
 - *Withdrawn* (owner 2026-11-10): a run that ends (failed, cancelled, past a budget) while an
@@ -260,13 +268,18 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
   workflow as the proto3 JSON of `pcx.workflow.v1.Workflow` (text: `pcx_module.proto` cannot
   name the message), and its parameters, each a name (1 to 32 of a-z, 0-9 and `_`), what it is,
   a default (empty: it must be given) and a pattern every value matches whole, which a
-  parameter must have, so a value cannot break the text it is put in (a quote in a filter). A
+  parameter must have, so a value cannot break the text it is put in (a quote in a filter);
+  one `optional` (owner 2026-11-20: fern-comment's `place`, empty for the daemon's own
+  address) may be empty, left out or given empty, and a value given that is not empty
+  still matches its pattern. A
   string of the workflow names a parameter as `${<name>}`; the workflow's own `{{ }}` stay as
   they are. Discord ships six (discord.md); a dynamic module may ship its own.
 - *Listed*: `workflow_templates` (`ListTemplates`, read) answers the templates of the running
   modules whose tools the caller reaches (one module's when it names one), by module and name,
   each with the workflow of its name when one is kept (`installed`): a template is installed
-  once under its name.
+  once under its name; with the values it was installed with (`values`), and `outdated` when
+  its module ships another text of it than the one it was made from (a workflow installed
+  before it kept its origin is never outdated).
 - *Installed*: `workflow_install` (`InstallTemplate`, write: a module, a template, a value for
   each parameter to set) puts the values (the given or the default; a value given for no
   parameter, one missing, or one that breaks its pattern is refused naming `values.<name>`;
@@ -275,10 +288,22 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
   `workflow_create` does: checked against the caller's tools, refused when the board of
   approvals or what its `agent` blocks ask is missing, and its grants asked for on the
   board. It is then a workflow like any other, changed in the editor; a release does not
-  change an installed one.
+  change an installed one. It keeps its origin (`Workflow.origin`, written only by the module
+  and kept by an update): the module, the template, the values and the SHA-256 of the
+  template as it was shipped (its `WorkflowTemplate` encoded).
+- *Updated* (owner 2026-11-20: fern-comment's fixed template could be taken only by deleting
+  the installed workflow, installing it again and approving its grants again):
+  `InstallTemplate` with `update` makes the workflow from the template as its module ships it
+  now, a parameter left out taking the installed one's value (then its default), and writes
+  it as a new version of the installed one, as `workflow_update` does: what a person approved
+  is kept, and grants past it are asked again; its changes in the editor are replaced. No
+  workflow installed from it: `NotFound` naming `template`.
 - *The app*: the Workflows page lists the templates under the workflows, each with what it
-  does, its module, and Install (a dialog with each parameter, its default filled) or Open
-  when it is installed; once installed its grants wait for a person as a new workflow's do.
+  does, its module, and Install (a dialog with each parameter, its default filled; an optional
+  one may stay empty) or Open when it is installed; once installed its grants wait for a
+  person as a new workflow's do. An outdated one offers Update from template too: the same
+  dialog with the installed values filled, saying that changes made in the editor are
+  replaced.
 
 ## The builder (owner 2026-10-31)
 
@@ -525,15 +550,19 @@ is a client of the module's RPCs, with no logic of its own.
   by who opened its page), with the workflow, the run and the failure's kind, never its
   message: that may carry what a stranger wrote, and agents read the log. Runs and steps
   are read by their keys and by page (owner 2026-11-06; host.md, pages in a module): a
-  run's steps by the run, a workflow's runs by the workflow, the open runs by their status,
-  never every run.
+  run's steps by the run, a workflow's runs by the workflow, the runs in a status by their
+  status (both keys when both are asked), never every run. The app's Workflows page lists
+  the runs going on (`ListRuns` of every workflow, one page of `RUN_STATUS_RUNNING` and one of
+  `RUN_STATUS_WAITING`) and a workflow's run history (`ListRuns` of its name, page after page
+  by `before`, the run read last, while `more`).
 
 ## Tools
 
 `workflow_create`, `workflow_update` (from the version read), `workflow_validate` (the check,
 nothing stored), `workflow_dry_run`, `workflow_run` (the input; answers the run's id),
-`workflow_runs` (a workflow's runs, the most recently changed first, one page of at most
-`limit`), `workflow_run_get` (a run with its steps), `workflow_cancel`, `workflow_list` (each
+`workflow_runs` (the runs of a workflow or of every one, in one status or any, the most
+recently changed first, one page of at most `limit` after the run `before`, and whether
+`more` follow), `workflow_run_get` (a run with its steps), `workflow_cancel`, `workflow_list` (each
 workflow with its run that changed last), `workflow_tools` (the catalog: the builder,
 above).
 `WatchRun` and `PreviewBlock` (data blocks, above) are the app's only (the editor), not

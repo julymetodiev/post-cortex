@@ -46,6 +46,7 @@ scripts
 !/scripts/file-size-allowlist.txt
 !/scripts/check-architecture.sh
 !/scripts/architecture-budget.txt
+!/scripts/law_text.py
 !/scripts/approved-crate-items.txt
 !/scripts/grpc-json-edges.txt
 !/scripts/proto-json-fields.awk
@@ -58,7 +59,7 @@ scripts
 !/scripts/check-deps.sh
 !/scripts/check_deps.py
 !/scripts/deps-exceptions.txt
-!/scripts/linux-gate.Dockerfile
+!/scripts/linux-gate.sh
 GEMINI.md
 TODO.md
 PROJECT.md
@@ -66,7 +67,8 @@ backup.*
 export-*
 .worktrees
 settings.local.json
-.claude/settings.local.json
+# Claude Code's settings and hooks are the owner's, not the project's (owner 2026-11-21).
+/.claude/
 .axon/
 test_data_*
 RELEASING.md

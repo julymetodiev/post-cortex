@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 
 use super::*;
 
-use crate::domain::{DecisionRules, Risk};
+use crate::domain::{DecisionRules, Risk, Verdict};
 use crate::ports::DecisionRecord;
 use pcx_documents::{InMemoryDocuments, Typed};
 use pcx_team::Stakes;
@@ -280,90 +280,6 @@ async fn a_task_is_named_by_its_short_id_as_the_app_shows_it() {
 }
 
 #[tokio::test]
-async fn a_risky_decision_holds_its_task_until_a_person_approves_it() {
-    let (docs, memory) = (documents(), Memory::default());
-    let agent = Service::new(&docs, &memory, &Git, &memory, Some("agent"), None);
-    let created = agent
-        .create_board("Ops", columns(), vec![], None)
-        .await
-        .unwrap();
-    let task = agent
-        .add_task(AddTaskRequest {
-            board: created.document.id.clone(),
-            title: "Clean up".into(),
-            ..Default::default()
-        })
-        .await
-        .unwrap()
-        .task
-        .task;
-
-    let decision = agent
-        .decide(
-            &task.document.id,
-            "drop the old table",
-            "nothing reads it",
-            Risk::Data,
-            Stakes::default(),
-        )
-        .await
-        .unwrap();
-    let (session, record) = memory.decisions.lock()[0].clone();
-    assert_eq!(session, created.data.session_id);
-    assert_eq!(
-        (record.task.as_str(), record.board.as_str()),
-        ("Clean up", "Ops")
-    );
-
-    let held = agent
-        .move_task(to(&task.document.id, task.document.version, "done"))
-        .await
-        .unwrap_err();
-    assert_eq!(held.kind, ModuleErrorKind::FailedPrecondition);
-    assert!(held.message.contains(&decision.document.id), "{held}");
-    // Talking about it goes on.
-    agent
-        .comment(
-            &task.document.id,
-            "is anything still reading it?",
-            None,
-            Vec::new(),
-        )
-        .await
-        .unwrap();
-    agent
-        .update_task(UpdateTaskRequest {
-            task: task.document.id.clone(),
-            version: task.document.version,
-            text: Some("drop it after the backup".into()),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-
-    let person = Service::new(&docs, &memory, &Git, &memory, Some("julius"), None);
-    let approved = person
-        .approve(&decision.document.id, decision.document.version, None)
-        .await
-        .unwrap();
-    assert_eq!(approved.data.approved_by.as_deref(), Some("julius"));
-    let thread = person.thread(&task.document.id).await.unwrap();
-    assert_eq!(thread.comments.len(), 1);
-    assert_eq!(
-        thread.decisions[0].data.approved_by.as_deref(),
-        Some("julius")
-    );
-    person
-        .move_task(to(
-            &task.document.id,
-            thread.task.task.document.version,
-            "done",
-        ))
-        .await
-        .unwrap();
-}
-
-#[tokio::test]
 async fn decisions_name_their_maker_and_branches_need_a_repository() {
     let (docs, memory) = (documents(), Memory::default());
     let anonymous = Service::new(&docs, &memory, &Git, &memory, None, None);
@@ -382,7 +298,14 @@ async fn decisions_name_their_maker_and_branches_need_a_repository() {
         .task
         .task;
     let unnamed = anonymous
-        .decide(&task.document.id, "x", "y", Risk::None, Stakes::default())
+        .decide(
+            &task.document.id,
+            "x",
+            "y",
+            Risk::None,
+            Stakes::default(),
+            None,
+        )
         .await
         .unwrap_err();
     assert_eq!(unnamed.kind, ModuleErrorKind::FailedPrecondition);
@@ -410,6 +333,19 @@ async fn decisions_name_their_maker_and_branches_need_a_repository() {
 }
 
 /// A team of `ana` (close) and `bot` (discuss) in the documents.
+async fn add(board: &Service<'_>, on: &str, title: &str, parent: Option<&str>) -> Placed {
+    board
+        .add_task(AddTaskRequest {
+            board: on.to_string(),
+            title: title.into(),
+            parent: parent.map(String::from),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .task
+}
+
 async fn team(docs: &InMemoryDocuments) {
     let member = |name: &str, authority: pcx_team::Authority| pcx_team::Agent {
         name: name.into(),
@@ -443,7 +379,9 @@ async fn team(docs: &InMemoryDocuments) {
         .unwrap();
 }
 
+mod approvals;
 mod events;
+mod fill;
 mod plans;
 mod team;
 

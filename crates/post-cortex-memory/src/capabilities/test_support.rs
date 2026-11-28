@@ -25,6 +25,7 @@ pub(crate) fn memory_with(rt: &Arc<MemoryRuntime>, pipeline: PipelineConfig) -> 
         accurate_reranker: rt.accurate_reranker().cloned(),
         archive: Arc::new(post_cortex_storage::JsonArchive),
         blobs: Some(Arc::new(post_cortex_blobs::ObjectBlobs::in_memory())),
+        transfers: Arc::new(post_cortex_blobs::ObjectTransfers::in_memory()),
     };
     Memory::from_runtime(
         Arc::clone(rt),

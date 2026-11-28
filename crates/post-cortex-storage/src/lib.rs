@@ -19,6 +19,7 @@
 
 pub mod backend;
 mod breaker;
+mod clock;
 mod document_order;
 pub mod export_import;
 pub mod freshness;

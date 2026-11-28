@@ -8,11 +8,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
+    ModuleKind,
 };
 use post_cortex_proto::scheduler::SchedulerConfig;
 use post_cortex_proto::scheduler::scheduler_server::SchedulerServer;
@@ -35,20 +34,7 @@ const WORKFLOW: &str = "workflow";
 
 /// The running module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Arc<Runner>>>>;
-
-/// The runner of `shared`.
-///
-/// # Errors
-/// `Unavailable` before it starts.
-pub fn running(shared: &Shared) -> Result<Arc<Runner>, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::Unavailable,
-            "the scheduler has not started",
-        )
-    })
-}
+pub type Shared = pcx_module_api::Slot<Arc<Runner>>;
 
 /// The `scheduler` module.
 pub struct SchedulerModule {
@@ -61,13 +47,14 @@ impl SchedulerModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Jobs at cron times or intervals that run a script under the sandbox or add a board task (a member’s work at a set time).".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Scheduler.into(),
                 capabilities: vec![Capability::WriteMemory.into()],
@@ -83,14 +70,8 @@ impl SchedulerModule {
                 rpcs: specs::rpcs(),
                 ..Manifest::default()
             },
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for SchedulerModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -113,37 +94,22 @@ impl Module for SchedulerModule {
         let path = Some(config.path).filter(|p| !p.trim().is_empty());
         let runner = Runner::new(ctx.host, ctx.channel, config.workspace_id, path);
         runner.start();
-        if let Some(old) = self.running.lock().replace(runner) {
-            old.stop();
-        }
+        self.running.start(runner);
         Ok(())
     }
 
     /// Its `pcx.scheduler.v1.Scheduler` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(
             SchedulerServer::new(handlers),
         )))
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("the scheduler serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(runner) = self.running.lock().take() {
-            runner.stop();
-        }
+        self.running.stop();
         Ok(())
     }
 }

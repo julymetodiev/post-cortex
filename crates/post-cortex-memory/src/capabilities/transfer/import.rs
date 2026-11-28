@@ -52,9 +52,12 @@ struct Importing<'a> {
     cards: Vec<Card>,
     /// The archive's documents, one at a time.
     documents: DocumentRuns,
+    /// The sessions of the import read so far (written, skipped or failed).
+    sessions: usize,
 }
 
-/// Import the archive `parts` into `ports`.
+/// Import the archive `parts` into `ports`, telling `written` how many of
+/// its sessions are done.
 ///
 /// # Errors
 /// The archive's format version is not readable, the archive cannot be read,
@@ -64,6 +67,7 @@ pub async fn import(
     ports: &ArchivePorts,
     mut parts: PartReader,
     options: &ImportOptions,
+    written: &(dyn Fn(usize) + Send + Sync),
 ) -> Result<ImportResult, TransferError> {
     let stored = ports.stores.workspaces.list_workspaces().await?;
     let mut importing = Importing {
@@ -77,6 +81,7 @@ pub async fn import(
         vectors: Vec::new(),
         cards: Vec::new(),
         documents: DocumentRuns::default(),
+        sessions: 0,
     };
     while let Some(part) = parts.next().await {
         match part {
@@ -84,7 +89,12 @@ pub async fn import(
                 .codec
                 .check_version(&header.format_version)
                 .map_err(TransferError::Archive)?,
-            ArchivePart::Session(session) => importing.session(*session).await?,
+            ArchivePart::Session(session) => {
+                if importing.session(*session).await? {
+                    importing.sessions += 1;
+                    written(importing.sessions);
+                }
+            }
             ArchivePart::Workspace(workspace) => importing.workspace(*workspace).await,
             ArchivePart::Checkpoint(checkpoint) => {
                 match ports.stores.checkpoints.save_checkpoint(&checkpoint).await {
@@ -148,25 +158,27 @@ impl Importing<'_> {
         }
     }
 
-    async fn session(&mut self, exported: ExportedSession) -> Result<(), TransferError> {
+    /// Import one archived session, unless the filter leaves it out.
+    /// Whether the import covers it.
+    async fn session(&mut self, exported: ExportedSession) -> Result<bool, TransferError> {
         let stores = &self.ports.stores;
         let session_id = exported.session.session.id();
         if let Some(filter) = &self.options.session_filter
             && !filter.contains(&session_id)
         {
-            return Ok(());
+            return Ok(false);
         }
         let exists = stores.sessions.session_exists(session_id).await?;
         if exists {
             if self.options.skip_existing {
                 self.result.sessions_skipped += 1;
                 self.messages(session_id, exported).await;
-                return Ok(());
+                return Ok(true);
             } else if !self.options.overwrite {
                 self.result.errors.push(format!(
                     "Session {session_id} already exists (use --overwrite or --skip-existing)"
                 ));
-                return Ok(());
+                return Ok(true);
             }
         }
         // Overwrite replaces the stored session (its records, graph,
@@ -198,12 +210,12 @@ impl Importing<'_> {
             self.result
                 .errors
                 .push(format!("Failed to import session {session_id}: {e}"));
-            return Ok(());
+            return Ok(true);
         }
         self.result.sessions_imported += 1;
         self.result.updates_imported += count;
         self.messages(session_id, exported).await;
-        Ok(())
+        Ok(true)
     }
 
     async fn messages(&mut self, session_id: Uuid, exported: ExportedSession) {

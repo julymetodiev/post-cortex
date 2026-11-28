@@ -2,15 +2,21 @@
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
 //! What the channel keeps while it runs: the prompts of decisions it sent
-//! (a button names a prompt by number; the decision behind it is kept
-//! here, one prompt a decision), the next update to read, and each chat's
-//! conversation with the chief. Lost when the module stops: a button of an
-//! older run answers that its prompt is gone (the app approves it still),
-//! a chat starts a new conversation.
+//! (a button names its decision; the prompt of each is kept here, one a
+//! decision), the questions of Edit and Decline that wait for their
+//! presser's reply, the next update to read, and each chat's conversation
+//! with the chief. Lost when the module stops, but for the prompts of the
+//! decisions that wait, which it sends again when it starts: a button of
+//! an older message then finds its decision's new prompt; a reply to an
+//! older question is a message to the chief, a chat starts a new
+//! conversation.
 
 use std::collections::HashMap;
 
+use dashmap::DashMap;
 use parking_lot::Mutex;
+
+use crate::domain::Choice;
 
 /// A decision's prompt in a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,23 +37,30 @@ pub struct Prompt {
     pub message: i64,
 }
 
+/// A question of Edit or Decline that waits for its presser's reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The decision whose prompt it is about.
+    pub prompt: String,
+    /// Edit or Decline.
+    pub choice: Choice,
+    /// The Telegram user who pressed: only their reply answers it.
+    pub from: i64,
+    /// The person they are, who decides with the reply.
+    pub person: String,
+}
+
 /// The channel's state.
 #[derive(Default)]
 pub struct Kept {
-    prompts: Mutex<(u64, HashMap<u64, Prompt>)>,
+    prompts: DashMap<String, Prompt>,
+    questions: Mutex<HashMap<(i64, i64), Asked>>,
     writes: tokio::sync::Mutex<()>,
     offset: Mutex<i64>,
     talks: Mutex<HashMap<i64, String>>,
 }
 
 impl Kept {
-    /// A number for a new prompt.
-    pub fn number(&self) -> u64 {
-        let mut prompts = self.prompts.lock();
-        prompts.0 += 1;
-        prompts.0
-    }
-
     /// Held while one write of a decision is acted on: the board writes a
     /// decision more than once as it asks, the writes are heard together,
     /// and each would read no prompt of it yet and send one.
@@ -55,36 +68,53 @@ impl Kept {
         self.writes.lock().await
     }
 
-    /// Keep `prompt` as number `number` (again: as it is now).
-    pub fn keep(&self, number: u64, prompt: Prompt) {
-        self.prompts.lock().1.insert(number, prompt);
+    /// Keep `prompt`, its decision's (again: as it is now).
+    pub fn keep(&self, prompt: Prompt) {
+        self.prompts.insert(prompt.decision.clone(), prompt);
     }
 
-    /// Prompt `number`; none when it is gone.
-    pub fn prompt(&self, number: u64) -> Option<Prompt> {
-        self.prompts.lock().1.get(&number).cloned()
+    /// The prompt of decision `decision`; none when it has none (never
+    /// sent, or settled).
+    pub fn prompt(&self, decision: &str) -> Option<Prompt> {
+        self.prompts.get(decision).map(|p| p.clone())
     }
 
-    /// Take the prompt of decision `decision` (it was settled).
+    /// Take the prompt of decision `decision` (it was settled), and its
+    /// questions: a reply to one is answered no more.
     pub fn settle(&self, decision: &str) -> Option<Prompt> {
-        let mut prompts = self.prompts.lock();
-        let number = prompts
-            .1
-            .iter()
-            .find(|(_, p)| p.decision == decision)
-            .map(|(n, _)| *n)?;
-        prompts.1.remove(&number)
+        let (_, prompt) = self.prompts.remove(decision)?;
+        self.questions
+            .lock()
+            .retain(|_, asked| asked.prompt != decision);
+        Some(prompt)
     }
 
-    /// The prompt of decision `decision` with its number; none when it has
-    /// none (never sent, or settled).
-    pub fn of(&self, decision: &str) -> Option<(u64, Prompt)> {
-        self.prompts
+    /// Keep `asked`, the question sent as message `message` of chat `chat`.
+    pub fn ask(&self, chat: i64, message: i64, asked: Asked) {
+        self.questions.lock().insert((chat, message), asked);
+    }
+
+    /// The question message `message` of chat `chat` is; none when it is
+    /// no question that waits.
+    pub fn question(&self, chat: i64, message: i64) -> Option<Asked> {
+        self.questions.lock().get(&(chat, message)).cloned()
+    }
+
+    /// The newest question of chat `chat` that waits for Telegram user
+    /// `from`, with its message: their next message there answers it, a
+    /// reply or not.
+    pub fn waiting(&self, chat: i64, from: i64) -> Option<(i64, Asked)> {
+        self.questions
             .lock()
-            .1
             .iter()
-            .find(|(_, p)| p.decision == decision)
-            .map(|(n, p)| (*n, p.clone()))
+            .filter(|((c, _), asked)| *c == chat && asked.from == from)
+            .max_by_key(|((_, message), _)| *message)
+            .map(|((_, message), asked)| (*message, asked.clone()))
+    }
+
+    /// Question `message` of chat `chat` answered: it waits no more.
+    pub fn answered(&self, chat: i64, message: i64) {
+        self.questions.lock().remove(&(chat, message));
     }
 
     /// The next update to read.

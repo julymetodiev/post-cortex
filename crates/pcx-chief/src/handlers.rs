@@ -16,7 +16,7 @@ use tonic::{Request, Response, Status};
 
 use crate::domain::{Action, Talk};
 use crate::service::{Asker, Conversation};
-use crate::wiring::{self, Shared, Wired};
+use crate::wiring::{Shared, Wired};
 
 /// The chief's RPCs over the running chief.
 pub struct Handlers {
@@ -27,7 +27,7 @@ pub struct Handlers {
 impl Handlers {
     /// The chief's ports for a call in `scope`.
     async fn wired(&self, scope: &Scope) -> Result<Wired, Status> {
-        Ok(Wired::new(wiring::running(&self.shared)?, scope).await?)
+        Ok(Wired::new(self.shared.get()?, scope).await?)
     }
 }
 

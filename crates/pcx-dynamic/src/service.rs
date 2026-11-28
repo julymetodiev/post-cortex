@@ -177,7 +177,7 @@ impl<'a> Service<'a> {
             ));
         }
         let tar = domain::tar_of(&request.files).map_err(refused)?;
-        let sha256 = domain::sha256(&tar);
+        let sha256 = pcx_module_api::digest::sha256(&tar);
         let prepared = self.ports.bundles.prepare(tar.clone(), &sha256).await?;
         let memory_mb = memory_of(grants.memory_mb);
         let has_tests = request.files.iter().any(|f| f.path.starts_with("tests/"));

@@ -1,6 +1,6 @@
 [package]
 name = "post-cortex-core"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -24,6 +24,8 @@ chrono.workspace = true
 thiserror.workspace = true
 regex.workspace = true
 base64.workspace = true
+# A digest in lowercase hex (BlobId, DocumentKey).
+hex.workspace = true
 
 
 # Domain

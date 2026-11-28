@@ -17,9 +17,11 @@
 //!   pcx workspace          - Manage workspaces
 //!   pcx session            - Manage sessions
 
-use clap::Parser;
-use post_cortex_cli::cli::{Cli, ClientCommand, Commands, DaemonCommand, VERSION};
-use post_cortex_daemon::daemon::{DaemonConfig, start_rmcp_daemon};
+use clap::{CommandFactory, FromArgMatches};
+use pcx_release::VERSION;
+use post_cortex_cli::cli::{Cli, ClientCommand, Commands, DaemonCommand};
+use post_cortex_compose::daemon::{DaemonConfig, start_rmcp_daemon};
+use post_cortex_transport::memory::Build;
 use tracing::info;
 use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
@@ -49,7 +51,7 @@ fn init_logging(to_file: bool, also_stderr: bool) -> Option<WorkerGuard> {
     if to_file {
         let file_appender = RollingFileAppender::new(Rotation::DAILY, log_dir, "daemon.log");
         let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            EnvFilter::new(post_cortex_daemon::daemon::observability::DEFAULT_LOG_FILTER)
+            EnvFilter::new(post_cortex_compose::daemon::observability::DEFAULT_LOG_FILTER)
         });
 
         if also_stderr {
@@ -99,10 +101,21 @@ fn init_cli_logging(default_level: &str) -> WorkerGuard {
 /// and drops its query trees by recursion on the calling thread and asks for
 /// 10 MiB (surrealdb `engine::local`); tokio's default of 2 MiB aborts the
 /// process on a deep query.
+/// The build this binary is: its `Health`, its modules' manifests and its
+/// archives name it (docs/ARCHITECTURE.md section 3).
+const BUILD: Build = Build {
+    version: VERSION,
+    commit: pcx_release::COMMIT,
+};
+
 const RUNTIME_STACK: usize = 10 * 1024 * 1024;
 
 fn main() -> Result<(), String> {
-    let cli = Cli::parse();
+    // The release is the binary's (docs/ARCHITECTURE.md section 3).
+    let cli = match Cli::from_arg_matches(&Cli::command().version(VERSION).get_matches()) {
+        Ok(cli) => cli,
+        Err(e) => e.exit(),
+    };
     // The sandbox's helper (Linux, FreeBSD) confines its program before
     // any runtime thread exists.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -155,7 +168,7 @@ async fn run(cli: Cli) -> Result<(), String> {
 async fn run_client_command(command: ClientCommand) -> Result<(), String> {
     let _logs = command.log_level().map(init_cli_logging);
     let config = DaemonConfig::load().map_err(|e| e.to_string())?;
-    post_cortex_cli::run(command, &config.local()).await
+    post_cortex_cli::run(command, &config.local(), VERSION).await
 }
 
 /// One of the daemon's own commands.
@@ -182,7 +195,7 @@ async fn run_daemon_command(command: DaemonCommand) -> Result<(), String> {
                 println!();
             }
 
-            start_rmcp_daemon(config).await
+            start_rmcp_daemon(config, BUILD).await
         }
 
         DaemonCommand::Status => {
@@ -256,7 +269,7 @@ async fn run_daemon_command(command: DaemonCommand) -> Result<(), String> {
             tokio::spawn({
                 let stop = stop.clone();
                 async move {
-                    post_cortex_daemon::daemon::bootstrap::terminated().await;
+                    post_cortex_compose::daemon::bootstrap::terminated().await;
                     stop.cancel();
                 }
             });

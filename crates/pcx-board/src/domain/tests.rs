@@ -3,6 +3,12 @@
 
 use super::*;
 
+/// The task the tests' comments and decisions are on.
+const ON: OnTask<'static> = OnTask {
+    task: "t",
+    board: "b",
+};
+
 use pcx_team::Stakes;
 
 fn todo_board() -> Board {
@@ -49,22 +55,24 @@ fn a_task_goes_to_a_column_of_its_board() {
 #[test]
 fn a_risky_decision_holds_its_task_until_approved() {
     let safe = decide(
-        "t",
+        ON,
         "use sqlite",
         "small",
         "ana",
         Risk::None,
         Stakes::default(),
+        None,
     )
     .unwrap();
     assert!(!safe.pending());
     let risky = decide(
-        "t",
+        ON,
         "drop the table",
         "unused",
         "ana",
         Risk::Data,
         Stakes::default(),
+        None,
     )
     .unwrap();
     assert!(risky.pending());
@@ -74,24 +82,85 @@ fn a_risky_decision_holds_its_task_until_approved() {
             decision: "d2".into()
         })
     );
-    let approved = approve(risky, "julius", Some(" ok ".into())).unwrap();
+    let approved = approve(risky, "julius", noted(" ok ")).unwrap();
     assert_eq!(approved.approved_by.as_deref(), Some("julius"));
     assert_eq!(approved.approval_note.as_deref(), Some("ok"));
-    assert_eq!(revoke(approved.clone()).unwrap().approval_note, None);
+    assert_eq!(
+        revoke(approved.clone(), Verdict::default())
+            .unwrap()
+            .approval_note,
+        None
+    );
     assert_eq!(may_move([("d2", &approved)]), Ok(()));
-    assert_eq!(approve(approved, "julius", None), Err(Broken::NotPending));
-    assert_eq!(approve(safe, "julius", None), Err(Broken::NotPending));
+    assert_eq!(
+        approve(approved, "julius", Verdict::default()),
+        Err(Broken::NotPending)
+    );
+    assert_eq!(
+        approve(safe, "julius", Verdict::default()),
+        Err(Broken::NotPending)
+    );
+}
+
+fn noted(note: &str) -> Verdict {
+    Verdict {
+        note: Some(note.into()),
+        amended: None,
+    }
+}
+
+fn amended(text: &str) -> Verdict {
+    Verdict {
+        note: None,
+        amended: Some(text.into()),
+    }
+}
+
+#[test]
+fn only_a_persons_approval_amends_what_was_decided_and_a_revocation_drops_it() {
+    let risky = decide(
+        ON,
+        "post: Great thread!",
+        "a draft",
+        "workflow:fern",
+        Risk::Data,
+        Stakes::default(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        approve(risky.clone(), "julius", amended("  ")),
+        Err(Broken::Empty("the amended text"))
+    );
+    assert_eq!(
+        decline(risky.clone(), "julius", amended("other")),
+        Err(Broken::AmendedOnlyApproving)
+    );
+    let approved = approve(risky, "julius", amended(" Thanks, this helped. ")).unwrap();
+    assert_eq!(approved.amended.as_deref(), Some("Thanks, this helped."));
+    assert_eq!(
+        approval_record(&approved).as_deref(),
+        Some("Amended to: Thanks, this helped.")
+    );
+    assert_eq!(
+        revoke(approved.clone(), amended("x")),
+        Err(Broken::AmendedOnlyApproving)
+    );
+    let revoked = revoke(approved, Verdict::default()).unwrap();
+    assert_eq!(revoked.amended, None);
+    assert!(revoked.pending());
 }
 
 #[test]
 fn only_its_author_withdraws_a_waiting_decision_and_it_holds_nothing_after() {
     let risky = decide(
-        "t",
+        ON,
         "deploy",
         "asked",
         "workflow:check",
         Risk::Code,
         Stakes::default(),
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -109,7 +178,7 @@ fn only_its_author_withdraws_a_waiting_decision_and_it_holds_nothing_after() {
     assert!(!withdrawn.pending());
     assert_eq!(may_move([("d", &withdrawn)]), Ok(()));
     assert_eq!(
-        approve(withdrawn.clone(), "julius", None),
+        approve(withdrawn.clone(), "julius", Verdict::default()),
         Err(Broken::NotPending)
     );
     assert_eq!(
@@ -121,36 +190,40 @@ fn only_its_author_withdraws_a_waiting_decision_and_it_holds_nothing_after() {
 #[test]
 fn a_declined_decision_waits_for_no_one_and_holds_nothing() {
     let risky = decide(
-        "t",
+        ON,
         "restart it",
         "it loops",
         "eq-medic",
         Risk::Operations,
         Stakes::default(),
+        None,
     )
     .unwrap();
-    let declined = decline(risky, "julius", Some(" not now ".into())).unwrap();
+    let declined = decline(risky, "julius", noted(" not now ")).unwrap();
     assert_eq!(declined.declined_by.as_deref(), Some("julius"));
     assert_eq!(declined.decline_note.as_deref(), Some("not now"));
     assert!(!declined.pending());
     assert_eq!(may_move([("d", &declined)]), Ok(()));
     assert_eq!(
-        approve(declined.clone(), "julius", None),
+        approve(declined.clone(), "julius", Verdict::default()),
         Err(Broken::NotPending)
     );
-    assert_eq!(decline(declined, "ana", None), Err(Broken::NotPending));
+    assert_eq!(
+        decline(declined, "ana", Verdict::default()),
+        Err(Broken::NotPending)
+    );
 }
 
 #[test]
 fn a_comment_is_titled_by_its_first_line() {
-    let c = comment("t", "first line\nmore", None, Vec::new()).unwrap();
+    let c = comment(ON, "first line\nmore", None, Vec::new()).unwrap();
     assert_eq!(c.title, "first line");
     assert_eq!(
-        comment("t", "  ", None, Vec::new()),
+        comment(ON, "  ", None, Vec::new()),
         Err(Broken::Empty("text"))
     );
     assert_eq!(
-        decide("t", "x", " ", "ana", Risk::None, Stakes::default()),
+        decide(ON, "x", " ", "ana", Risk::None, Stakes::default(), None),
         Err(Broken::Empty("why"))
     );
 }

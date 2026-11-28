@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use post_cortex_daemon::daemon::{DaemonConfig, pidfile};
+use post_cortex_compose::daemon::{DaemonConfig, pidfile};
 use tokio::net::TcpStream;
 use tokio::time::{Duration, Instant, sleep, timeout};
 

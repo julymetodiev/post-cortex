@@ -10,8 +10,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use pcx_module_api::sandbox::{Policy, Sandbox, SandboxProvider};
 use pcx_module_api::{
-    API_VERSION, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind, ModuleKind,
-    Outcome, Resource, Scope,
+    API_VERSION, HostContext, Manifest, Module, ModuleError, ModuleErrorKind, ModuleKind,
 };
 
 use crate::bound::Bound;
@@ -85,13 +84,14 @@ impl SandboxModule {
 
     /// The module confining processes with `launcher`, keeping the
     /// modules' scratch directories under `scratch_root`.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new(launcher: Launcher, scratch_root: &Path) -> Self {
+    pub fn new(version: &str, launcher: Launcher, scratch_root: &Path) -> Self {
         Self {
             manifest: Manifest {
                 description: "Runs a module’s files and processes within the roots, network and processes it is granted.".to_string(),
                 id: Self::ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Sandbox.into(),
                 ..Manifest::default()
@@ -120,17 +120,6 @@ impl Module for SandboxModule {
                 ),
             )
         })
-    }
-
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("the sandbox serves no resource {uri}"),
-        ))
     }
 
     async fn stop(&self) -> Result<(), ModuleError> {

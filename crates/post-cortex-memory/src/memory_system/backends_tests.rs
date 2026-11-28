@@ -174,6 +174,7 @@ impl Backend {
             accurate_reranker: None,
             archive: Arc::new(post_cortex_storage::JsonArchive),
             blobs: Some(Arc::new(post_cortex_blobs::ObjectBlobs::in_memory())),
+            transfers: Arc::new(post_cortex_blobs::ObjectTransfers::in_memory()),
         }
     }
 }

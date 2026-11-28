@@ -35,7 +35,7 @@ async fn a_new_task_a_move_and_a_decision_are_events() {
         .await
         .unwrap();
     let decided = board
-        .decide(&id, "ship it", "ready", Risk::None, Stakes::default())
+        .decide(&id, "ship it", "ready", Risk::None, Stakes::default(), None)
         .await
         .unwrap();
 

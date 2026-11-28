@@ -7,6 +7,7 @@ use crate::{Manifest, ModuleError, ModuleErrorKind};
 use super::*;
 
 mod patterns;
+mod persons;
 
 fn schema(value: Value) -> Result<FormSchema, SchemaError> {
     match value {

@@ -7,6 +7,7 @@
 //! ```sh
 //! PCX_ZAI_KEY_FILE=~/.axon/zai_auth.json cargo test -p pcx-provider-zai --test live -- --ignored
 //! ```
+#![cfg(test)]
 
 use std::time::{Duration, Instant};
 

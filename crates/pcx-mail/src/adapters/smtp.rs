@@ -14,6 +14,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use pcx_module_api::{ModuleError, ModuleErrorKind};
 use post_cortex_proto::mail::Mailbox;
+use uuid::Uuid;
 
 use crate::domain::Secured;
 use crate::ports::{Outgoing, Transport};
@@ -83,13 +84,21 @@ fn bare(field: &str, address: &str) -> Result<Address, ModuleError> {
     )
 }
 
+/// The id of a message from `from`: unique, at the sender's domain. Left to
+/// `lettre` it ends with the sending host's name, which in a jail or a
+/// container is no domain (prod 2026-11-28: `@<jail name>.<host>`, in a mail
+/// that reached a spam folder) and names the machine to every recipient.
+fn message_id(from: &Address) -> String {
+    format!("<{}@{}>", Uuid::new_v4().simple(), from.email.domain())
+}
+
 /// `mail` as a MIME message: text, or text and HTML as alternatives.
 fn message(mail: &Outgoing) -> Result<Message, ModuleError> {
+    let from = mailbox("from", &mail.from)?;
     let mut builder = Message::builder()
-        .from(mailbox("from", &mail.from)?)
-        .subject(&mail.subject)
-        // lettre makes the id from the host's name.
-        .message_id(None);
+        .message_id(Some(message_id(&from)))
+        .from(from)
+        .subject(&mail.subject);
     if let Some(reply_to) = &mail.reply_to {
         builder = builder.reply_to(bare("reply_to", reply_to)?);
     }

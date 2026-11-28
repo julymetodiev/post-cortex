@@ -12,7 +12,7 @@ use post_cortex_proto::dynamic::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::module::{Shared, running};
+use crate::module::Shared;
 
 /// The service's handlers.
 pub struct Handlers {
@@ -27,7 +27,7 @@ impl Dynamic for Handlers {
         request: Request<InstallRequest>,
     ) -> Result<Response<DynamicRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let installed = running
             .service(&docs)
@@ -38,14 +38,14 @@ impl Dynamic for Handlers {
 
     async fn list(&self, request: Request<ListRequest>) -> Result<Response<DynamicList>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         Ok(Response::new(running.service(&docs).list().await?))
     }
 
     async fn get(&self, request: Request<GetRequest>) -> Result<Response<DynamicRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let found = running.service(&docs).get(&request.get_ref().id).await?;
         Ok(Response::new(found))
@@ -53,7 +53,7 @@ impl Dynamic for Handlers {
 
     async fn edit(&self, request: Request<EditRequest>) -> Result<Response<DynamicRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let edited = running
             .service(&docs)
@@ -64,7 +64,7 @@ impl Dynamic for Handlers {
 
     async fn files(&self, request: Request<FilesRequest>) -> Result<Response<ModuleFiles>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let files = running
             .service(&docs)
@@ -78,7 +78,7 @@ impl Dynamic for Handlers {
         request: Request<RemoveRequest>,
     ) -> Result<Response<RemoveResponse>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         running.service(&docs).remove(&request.get_ref().id).await?;
         Ok(Response::new(RemoveResponse {}))
@@ -89,7 +89,7 @@ impl Dynamic for Handlers {
         request: Request<ListApprovedRequest>,
     ) -> Result<Response<ApprovedList>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         Ok(Response::new(running.service(&docs).approved().await?))
     }

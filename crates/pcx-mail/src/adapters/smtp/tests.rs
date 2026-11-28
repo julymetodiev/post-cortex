@@ -95,6 +95,18 @@ async fn a_message_goes_to_its_recipients_with_its_alternatives() {
     assert!(session.contains("multipart/alternative"), "{session}");
     assert!(session.contains("text/html"), "{session}");
     assert!(session.contains(&format!("Message-ID: {id}")), "{session}");
+    // Its id is at the sender's domain, never the sending host's name.
+    let (local, domain) = id
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .split_once('@')
+        .unwrap();
+    assert_eq!(domain, "example.com", "{id}");
+    assert_eq!(local.len(), 32, "{id}");
+    // Each message has its own.
+    let again = smtp.send(&mail(None)).await.unwrap();
+    assert_ne!(again, id);
+    assert!(again.ends_with("@example.com>"), "{again}");
     // A hidden copy is a recipient, never a header.
     assert!(!session.contains("Bcc:"), "{session}");
 }

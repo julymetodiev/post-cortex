@@ -329,6 +329,16 @@ impl Scope {
         Ok(())
     }
 
+    /// `message` as a gRPC request in this scope ([`Scope::to_metadata`]).
+    ///
+    /// # Errors
+    /// As [`Scope::to_metadata`].
+    pub fn request<T>(&self, message: T) -> Result<tonic::Request<T>, ModuleError> {
+        let mut request = tonic::Request::new(message);
+        self.to_metadata(request.metadata_mut())?;
+        Ok(request)
+    }
+
     /// The scope a gRPC call's `metadata` carries (W23): the deadline counts
     /// from now (`default` when it names none), the cancellation is `cancel`.
     ///

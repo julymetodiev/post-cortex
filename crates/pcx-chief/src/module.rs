@@ -11,8 +11,7 @@ use async_trait::async_trait;
 use pcx_module_api::agent::Turns;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleKind,
 };
 use post_cortex_proto::chief::ChiefConfig;
 use post_cortex_proto::chief::chief_server::ChiefServer;
@@ -58,14 +57,15 @@ impl ChiefModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
-        let running = Shared::default();
+    pub fn new(version: &str) -> Self {
+        let running = Shared::new(Self::ID);
         Self {
             manifest: Manifest {
                 description: "The host’s main agent: answers about the workspace and directs its team through the board.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::WriteMemory.into()],
@@ -80,16 +80,10 @@ impl ChiefModule {
                 ..Manifest::default()
             },
             turns: Arc::new(ChiefTurns {
-                shared: Arc::clone(&running),
+                shared: running.clone(),
             }),
             running,
         }
-    }
-}
-
-impl Default for ChiefModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -102,7 +96,7 @@ impl Module for ChiefModule {
     /// The host has checked the configuration against its schema.
     async fn start(&self, ctx: HostContext) -> Result<(), ModuleError> {
         let settings = Settings::of(ctx.config()?)?;
-        *self.running.lock() = Some(Running {
+        self.running.put(Running {
             host: ctx.host,
             channel: ctx.channel,
             settings: Arc::new(settings),
@@ -113,26 +107,15 @@ impl Module for ChiefModule {
     /// Its `pcx.chief.v1.Chief` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(ChiefServer::new(
             handlers,
         ))))
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("chief serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        *self.running.lock() = None;
+        self.running.clear();
         Ok(())
     }
 

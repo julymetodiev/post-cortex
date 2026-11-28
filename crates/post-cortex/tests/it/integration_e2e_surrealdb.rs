@@ -69,10 +69,15 @@ fn init_tracing() {
     INIT.call_once(|| {
         let filter = std::env::var("RUST_LOG")
             .unwrap_or_else(|_| "post_cortex_memory=debug,post_cortex_embeddings=debug".into());
-        let _ = tracing_subscriber::fmt()
+        // Another test of the binary may have set one up first; it serves.
+        if tracing_subscriber::fmt()
             .with_env_filter(filter)
             .with_test_writer()
-            .try_init();
+            .try_init()
+            .is_err()
+        {
+            eprintln!("tracing was set up by another test");
+        }
     });
 }
 
@@ -120,6 +125,7 @@ async fn e2e_update_context_against_remote_surrealdb_and_real_embeddings() {
             &storage,
             &models,
             None,
+            post_cortex::compose::transient_transfers(),
             config,
             post_cortex::PipelineConfig::default(),
         )
@@ -165,11 +171,12 @@ async fn e2e_update_context_against_remote_surrealdb_and_real_embeddings() {
         author: None,
         derived_from: Vec::new(),
     };
-    let _ = svc
+    let warmup = svc
         .records
         .write(warmup_req)
         .await
         .expect("warmup update_context must succeed");
+    assert!(warmup.durable, "the warm-up write is stored");
     drain_pipeline(&svc, 30_000).await;
 
     // -- Measured write -------------------------------------------------

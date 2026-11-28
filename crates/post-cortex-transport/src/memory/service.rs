@@ -53,6 +53,11 @@ impl PcxGrpcService {
         &self.memory
     }
 
+    /// The build it names.
+    pub fn build(&self) -> Build {
+        self.build
+    }
+
     /// The running modules' document kinds.
     pub fn kinds(&self) -> &dyn DocumentKinds {
         self.kinds.as_ref()

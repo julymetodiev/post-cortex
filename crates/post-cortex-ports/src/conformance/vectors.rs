@@ -4,6 +4,7 @@
 //! The vector port: an upsert keeps one vector per (session, content id),
 //! and a batched delete removes only the named session's vectors.
 
+use crate::conformance::{Case, CaseError};
 use crate::vectors::VectorMetadata;
 use uuid::Uuid;
 
@@ -28,34 +29,33 @@ fn vector(content_id: &str, session: &str, x: f32) -> (Vec<f32>, VectorMetadata)
 
 /// Storing a content again replaces its vector; another session's vector
 /// under the same content id is its own.
-pub async fn upsert_keeps_one_vector_per_content(adapter: &Adapter) {
+pub async fn upsert_keeps_one_vector_per_content(adapter: &Adapter) -> Case {
     let (a, b) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
     adapter
         .vectors
         .upsert_vectors(vec![vector("entity:x", &a, 1.0), vector("u1", &a, 1.0)])
-        .await
-        .unwrap();
+        .await?;
     adapter
         .vectors
         .upsert_vectors(vec![
             vector("entity:x", &a, 0.5),
             vector("entity:x", &b, 0.2),
         ])
-        .await
-        .unwrap();
-    assert_eq!(
-        adapter.vectors.count_session_embeddings(&a).await.unwrap(),
-        2
-    );
-    assert_eq!(adapter.vectors.total_count().await.unwrap(), 3);
-    let stored = adapter.vectors.get_session_vectors(&a).await.unwrap();
-    let x = stored.iter().find(|(_, m)| m.id == "entity:x").unwrap();
+        .await?;
+    assert_eq!(adapter.vectors.count_session_embeddings(&a).await?, 2);
+    assert_eq!(adapter.vectors.total_count().await?, 3);
+    let stored = adapter.vectors.get_session_vectors(&a).await?;
+    let x = stored
+        .iter()
+        .find(|(_, m)| m.id == "entity:x")
+        .ok_or(CaseError::Missing("vector"))?;
     assert_eq!(x.0[0], 0.5, "the later vector replaces the first");
+    Ok(())
 }
 
 /// One call deletes many content ids of one session and reports how many
 /// were stored; the other session keeps its copies.
-pub async fn batched_delete_is_scoped_to_the_session(adapter: &Adapter) {
+pub async fn batched_delete_is_scoped_to_the_session(adapter: &Adapter) -> Case {
     let (a, b) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
     adapter
         .vectors
@@ -65,22 +65,18 @@ pub async fn batched_delete_is_scoped_to_the_session(adapter: &Adapter) {
             vector("u2", &a, 1.0),
             vector("u1", &b, 1.0),
         ])
-        .await
-        .unwrap();
+        .await?;
     let ids = ["u1", "u1#2", "missing"].map(String::from);
-    assert_eq!(adapter.vectors.delete_vectors(&a, &ids).await.unwrap(), 2);
+    assert_eq!(adapter.vectors.delete_vectors(&a, &ids).await?, 2);
     let left: Vec<String> = adapter
         .vectors
         .get_session_vectors(&a)
-        .await
-        .unwrap()
+        .await?
         .into_iter()
         .map(|(_, m)| m.id)
         .collect();
     assert_eq!(left, ["u2"]);
-    assert_eq!(
-        adapter.vectors.count_session_embeddings(&b).await.unwrap(),
-        1
-    );
-    assert_eq!(adapter.vectors.delete_vectors(&a, &[]).await.unwrap(), 0);
+    assert_eq!(adapter.vectors.count_session_embeddings(&b).await?, 1);
+    assert_eq!(adapter.vectors.delete_vectors(&a, &[]).await?, 0);
+    Ok(())
 }

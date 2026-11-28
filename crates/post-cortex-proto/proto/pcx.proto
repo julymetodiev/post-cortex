@@ -130,6 +130,21 @@ service PostCortex {
   // Read an archive sent in chunks; the first chunk carries the settings.
   // Without settings.commit only a preview (counts, conflicts) is returned.
   rpc Import(stream ImportChunk) returns (ImportResponse);
+  // Transfer jobs (docs/memory.md): one at a time per instance, each run to
+  // its end whatever happens to the call that started it.
+  // Start an export; answers the job at once.
+  rpc StartExport(ExportRequest) returns (TransferJob);
+  // Upload an archive in chunks (the settings of the first are ignored)
+  // and keep it for an hour with its preview; nothing is written.
+  rpc StageImport(stream ImportChunk) returns (StagedImport);
+  // Start the import of a staged archive; answers the job at once.
+  rpc StartImport(StartImportRequest) returns (TransferJob);
+  // A job of the caller's.
+  rpc GetTransfer(GetTransferRequest) returns (TransferJob);
+  // The caller's jobs still kept, newest first.
+  rpc ListTransfers(ListTransfersRequest) returns (ListTransfersResponse);
+  // The file of a done export, in chunks.
+  rpc ReadExport(ReadExportRequest) returns (stream ExportChunk);
 
   // --- Project lookup ---
   // Where ResolveProject would put a project key, without creating
@@ -2345,6 +2360,114 @@ message ImportResponse {
   uint32 documents_imported = 26;
   // Set when committed: documents left as the server had them.
   uint32 documents_skipped = 27;
+}
+
+// ============ Transfer jobs ============
+
+// What a transfer job does.
+enum TransferKind {
+  // Not set (never answered).
+  TRANSFER_KIND_UNSPECIFIED = 0;
+  // An export into a file kept 24 hours.
+  TRANSFER_KIND_EXPORT = 1;
+  // An import of a staged archive.
+  TRANSFER_KIND_IMPORT = 2;
+}
+
+// Where a transfer job is.
+enum TransferState {
+  // Not set (never answered).
+  TRANSFER_STATE_UNSPECIFIED = 0;
+  // Waiting for the job before it.
+  TRANSFER_STATE_QUEUED = 1;
+  // An export counting its sessions.
+  TRANSFER_STATE_COUNTING = 2;
+  // Writing: an export its archive, an import the stores.
+  TRANSFER_STATE_WRITING = 3;
+  // An import bringing memory in step and embedding imported messages.
+  TRANSFER_STATE_SETTLING = 4;
+  // Ended well.
+  TRANSFER_STATE_DONE = 5;
+  // Ended with an error (TransferJob.error).
+  TRANSFER_STATE_FAILED = 6;
+}
+
+// A done export's file.
+message ExportFile {
+  // Its file name, `post-cortex-<scope>-<UTC time>.json[.gz|.zst]`.
+  string filename = 1;
+  // What it holds and its size.
+  ExportSummary summary = 2;
+  // Until when it is kept.
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+// An export or import running as a job of the instance.
+message TransferJob {
+  // Its id.
+  string id = 1;
+  // Export or import.
+  TransferKind kind = 2;
+  // What it covers: "all", "workspace" or "session" (as ExportRequest.scope;
+  // an import: the archive's).
+  string scope = 3;
+  // The workspace of scope "workspace".
+  string workspace_id = 4;
+  // Where it is.
+  TransferState state = 5;
+  // Sessions counted or written so far (COUNTING, WRITING).
+  uint32 done = 6;
+  // Of all the sessions (WRITING; COUNTING: the sessions of the scope).
+  uint32 total = 7;
+  // When it was started.
+  google.protobuf.Timestamp started_at = 8;
+  // When it ended (DONE, FAILED).
+  optional google.protobuf.Timestamp finished_at = 9;
+  // Why it failed (FAILED).
+  string error = 10;
+  // A done export's file.
+  ExportFile file = 11;
+  // A done import's result (committed).
+  ImportResponse result = 12;
+}
+
+// An archive uploaded and kept, not yet imported.
+message StagedImport {
+  // Its id, for StartImport.
+  string id = 1;
+  // What importing it would do (not committed).
+  ImportResponse preview = 2;
+  // Until when it is kept.
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+// Import a staged archive.
+message StartImportRequest {
+  // The staged import's id.
+  string staged_id = 1;
+  // How the import treats what the server has (commit is implied).
+  ImportSettings settings = 2;
+}
+
+// One job.
+message GetTransferRequest {
+  // Its id.
+  string id = 1;
+}
+
+// The caller's jobs.
+message ListTransfersRequest {}
+
+// The caller's jobs still kept, newest first.
+message ListTransfersResponse {
+  // The jobs.
+  repeated TransferJob jobs = 1;
+}
+
+// The file of a done export.
+message ReadExportRequest {
+  // The export job's id.
+  string id = 1;
 }
 
 // ============ Project lookup ============

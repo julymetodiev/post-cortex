@@ -29,8 +29,8 @@ mod search;
 mod sessions;
 
 /// The REST routes over `memory` (the memory module's instance) and `host`
-/// (where hook events go).
-pub fn routes(memory: Arc<Memory>, host: Arc<Host>) -> Router {
+/// (where hook events go), of the server `build` (its `/health` names it).
+pub fn routes(memory: Arc<Memory>, host: Arc<Host>, build: crate::memory::Build) -> Router {
     Router::new()
         .route("/health", get(api_health))
         .route(
@@ -61,7 +61,11 @@ pub fn routes(memory: Arc<Memory>, host: Arc<Host>) -> Router {
         )
         .route("/api/file", get(api_file))
         .route("/api/search", post(api_search))
-        .with_state(Arc::new(ApiState { memory, host }))
+        .with_state(Arc::new(ApiState {
+            memory,
+            host,
+            build,
+        }))
 }
 
 /// The one mapping of a failed operation onto an HTTP status and message
@@ -87,6 +91,8 @@ struct ApiState {
     memory: Arc<Memory>,
     /// The module host hook events go to.
     host: Arc<Host>,
+    /// The build the server runs.
+    build: crate::memory::Build,
 }
 
 #[cfg(test)]

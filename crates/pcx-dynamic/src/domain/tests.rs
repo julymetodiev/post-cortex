@@ -61,6 +61,7 @@ fn the_same_files_give_the_same_hash_and_read_back() {
     let a = [file("b.py", "2"), file("a.py", "1")];
     let b = [file("a.py", "1"), file("b.py", "2")];
     let tar = tar_of(&a).unwrap();
+    let sha256 = pcx_module_api::digest::sha256;
     assert_eq!(sha256(&tar), sha256(&tar_of(&b).unwrap()));
     let read = files_of(&tar).unwrap();
     assert_eq!(read[0].path, "a.py");

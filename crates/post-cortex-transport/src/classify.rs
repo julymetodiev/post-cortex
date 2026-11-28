@@ -32,13 +32,15 @@ pub use rest::rest;
 use prost::Message;
 
 /// The browser transfer request `method path?query` with body `body`
-/// ([`crate::browser::transfer`]): `POST /v1/import` (its query is the
-/// import's settings; the archive is not read), `POST /v1/export` (its
-/// JSON body is the export request), `POST /v1/blobs` (its query names the
-/// workspace; the image is not read) and `POST /v1/blobs/link` (its JSON
-/// body names the blob), classified as the `Import`, `Export`, `PutBlob`
-/// and `GetBlob` RPCs they map to. A download (`GET` of a link) is no
-/// operation.
+/// ([`crate::browser::transfer`]), classified as the RPC it maps to:
+/// `POST /v1/import` (`StageImport`; the archive is not read),
+/// `POST /v1/import/{staged}` (`StartImport`; its query is the import's
+/// settings), `POST /v1/export` (`StartExport`; its JSON body is the export
+/// request), `GET /v1/transfers` (`ListTransfers`), `GET /v1/transfers/{id}`
+/// (`GetTransfer`), `POST /v1/transfers/{id}/link` (`ReadExport`),
+/// `POST /v1/blobs` (`PutBlob`; its query names the workspace; the image
+/// is not read) and `POST /v1/blobs/link` (`GetBlob`; its JSON body names
+/// the blob). A download (`GET` of a link) is no operation.
 ///
 /// # Errors
 /// Another route, settings or a request that do not parse, or a field that
@@ -50,23 +52,45 @@ pub fn browser(
     body: &[u8],
 ) -> Result<Classified, ClassifyError> {
     use crate::browser::transfer::blobs::{link_request, upload_workspace};
-    use crate::browser::transfer::{export_request, import_settings};
+    use crate::browser::transfer::{export_request, import_settings, stage_query};
     use post_cortex_proto::pb;
 
     let malformed = |s: tonic::Status| ClassifyError::Malformed(s.message().to_string());
-    match (method.to_ascii_uppercase().as_str(), path) {
-        ("POST", "/v1/import") => {
-            let first = pb::ImportChunk {
-                data: Vec::new(),
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    match (method.to_ascii_uppercase().as_str(), segments.as_slice()) {
+        ("POST", ["v1", "import"]) => {
+            stage_query(query).map_err(malformed)?;
+            let first = pb::ImportChunk::default();
+            grpc("/pcx.v1.PostCortex/StageImport", &first.encode_to_vec())
+        }
+        ("POST", ["v1", "import", staged]) => {
+            let request = pb::StartImportRequest {
+                staged_id: (*staged).to_string(),
                 settings: Some(import_settings(query).map_err(malformed)?),
             };
-            grpc("/pcx.v1.PostCortex/Import", &first.encode_to_vec())
+            grpc("/pcx.v1.PostCortex/StartImport", &request.encode_to_vec())
         }
-        ("POST", "/v1/export") => {
+        ("POST", ["v1", "export"]) => {
             let request = export_request(body).map_err(malformed)?;
-            grpc("/pcx.v1.PostCortex/Export", &request.encode_to_vec())
+            grpc("/pcx.v1.PostCortex/StartExport", &request.encode_to_vec())
         }
-        ("POST", "/v1/blobs") => {
+        ("GET", ["v1", "transfers"]) => grpc(
+            "/pcx.v1.PostCortex/ListTransfers",
+            &pb::ListTransfersRequest::default().encode_to_vec(),
+        ),
+        ("GET", ["v1", "transfers", id]) => {
+            let request = pb::GetTransferRequest {
+                id: (*id).to_string(),
+            };
+            grpc("/pcx.v1.PostCortex/GetTransfer", &request.encode_to_vec())
+        }
+        ("POST", ["v1", "transfers", id, "link"]) => {
+            let request = pb::ReadExportRequest {
+                id: (*id).to_string(),
+            };
+            grpc("/pcx.v1.PostCortex/ReadExport", &request.encode_to_vec())
+        }
+        ("POST", ["v1", "blobs"]) => {
             let first = pb::PutBlobChunk {
                 workspace_id: upload_workspace(query).map_err(malformed)?,
                 data: Vec::new(),
@@ -75,7 +99,7 @@ pub fn browser(
             };
             grpc("/pcx.v1.Blobs/PutBlob", &first.encode_to_vec())
         }
-        ("POST", "/v1/blobs/link") => {
+        ("POST", ["v1", "blobs", "link"]) => {
             let request = link_request(body).map_err(malformed)?;
             grpc("/pcx.v1.Blobs/GetBlob", &request.encode_to_vec())
         }

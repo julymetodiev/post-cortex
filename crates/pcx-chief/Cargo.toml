@@ -1,6 +1,6 @@
 [package]
 name = "pcx-chief"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "agent", "chief", "audit"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-chief"
 
-[[bin]]
-name = "pcx-chief"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true
@@ -32,7 +29,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 pcx-host.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
 tokio-util.workspace = true
 

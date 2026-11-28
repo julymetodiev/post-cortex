@@ -11,9 +11,9 @@ Hosts:
 - the **tonic gRPC API** (canonical post-cortex wire surface),
 - the **axum HTTP server** with REST endpoints (`/api/*`) for the `pcx` CLI client and the SSE broadcast plumbing,
 - the **stdio bridge** that lets MCP hosts spawn the daemon as a child process,
-- the unified **`pcx` CLI binary** (`[[bin]] name = "pcx"`).
+- the unified **`pcx` CLI binary**, and the process of each of its modules (`pcx-board`, `pcx-workflow`, ...).
 
-The daemon owns no domain logic — every read / write / search / manage operation delegates downward into [`post-cortex-memory`](https://docs.rs/post-cortex-memory).
+This package holds the binaries only, each with the release version; the composition they run is [`post-cortex-compose`](https://docs.rs/post-cortex-compose). The daemon owns no domain logic — every read / write / search / manage operation delegates downward into [`post-cortex-memory`](https://docs.rs/post-cortex-memory).
 
 ## Install
 
@@ -23,11 +23,11 @@ cargo install post-cortex-daemon
 pcx --help
 ```
 
-Or as a library dependency (e.g. to embed the daemon in your own bin):
+To embed the daemon in your own binary, depend on the composition:
 
 ```toml
 [dependencies]
-post-cortex-daemon = "0.4"
+post-cortex-compose = "0.7"
 ```
 
 ## Running the daemon
@@ -87,7 +87,7 @@ or, without a config file, `PC_HOST=0.0.0.0 PC_AUTH_TOKEN=change-me PC_ALLOWED_H
 
 ## Example: observability init
 
-See [`examples/with_otel.rs`](examples/with_otel.rs) for a small demo of `observability::init` (honours `RUST_LOG` and `OTEL_LOG_FORMAT` = `compact` / `pretty` / `json`).
+See [`examples/with_otel.rs`](../post-cortex-compose/examples/with_otel.rs) in `post-cortex-compose` for a small demo of `observability::init` (honours `RUST_LOG` and `OTEL_LOG_FORMAT` = `compact` / `pretty` / `json`).
 
 ## License
 

@@ -11,9 +11,9 @@
 use std::path::PathBuf;
 
 use crate::admin::{offline_memory, open_offline};
+use post_cortex_compose::compose::{Access, StorageConfig};
+use post_cortex_compose::daemon::DaemonConfig;
 use post_cortex_core::archive::{CompressionType, ExportOptions, ExportScope, ImportOptions};
-use post_cortex_daemon::compose::{Access, StorageConfig};
-use post_cortex_daemon::daemon::DaemonConfig;
 use post_cortex_memory::capabilities::ArchiveFile;
 use post_cortex_storage::StorageBackendType;
 
@@ -183,10 +183,11 @@ pub async fn handle_migrate(args: post_cortex_cli::cli::MigrateArgs) -> Result<(
         let plan = source
             .memory
             .transfer
-            .plan_export(ExportScope::All, options)
+            .plan_export(ExportScope::All, options, pcx_release::VERSION)
             .await?;
         let header = plan.header.clone();
-        plan.write(Box::new(std::io::BufWriter::new(out))).await?;
+        plan.write(Box::new(std::io::BufWriter::new(out)), &|_| {})
+            .await?;
         Ok::<_, post_cortex_memory::capabilities::TransferError>(header)
     }
     .await

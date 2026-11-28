@@ -1,6 +1,6 @@
 [package]
 name = "pcx-dynamic"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -9,9 +9,6 @@ rust-version.workspace = true
 description = "Modules in Python or TypeScript installed into a running host, each version checked in a locked run and approved by a person."
 publish = false
 
-[[bin]]
-name = "pcx-dynamic"
-path = "src/main.rs"
 
 [dependencies]
 pcx-approval.workspace = true
@@ -27,7 +24,6 @@ prost.workspace = true
 prost-reflect.workspace = true
 prost-types.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 similar.workspace = true
 tar.workspace = true
 tokio.workspace = true

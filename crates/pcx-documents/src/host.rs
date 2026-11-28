@@ -13,7 +13,6 @@ use post_cortex_proto::pb::{
     DeleteDocumentRequest, Document, DocumentFilter, GetDocumentRequest, ListDocumentsRequest,
     PutDocumentRequest, PutDocumentResponse,
 };
-use tonic::Request;
 
 use crate::{Documents, Page};
 
@@ -40,20 +39,17 @@ impl<'a> HostDocuments<'a> {
         PostCortexClient::new(self.channel.clone())
     }
 
-    /// `message` as a request in the call's scope.
-    fn request<T>(&self, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        self.scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
-    }
-
     /// The version `request` reads, if it is of `kind`.
     async fn read(
         &self,
         kind: &str,
         request: GetDocumentRequest,
     ) -> Result<Option<Document>, ModuleError> {
-        match self.client().get_document(self.request(request)?).await {
+        match self
+            .client()
+            .get_document(self.scope.request(request)?)
+            .await
+        {
             // An id of another kind is not this kind's document.
             Ok(found) => Ok(Some(found.into_inner()).filter(|d| d.kind == kind)),
             Err(status) => match ModuleError::from(status) {
@@ -114,7 +110,7 @@ impl Documents for HostDocuments<'_> {
         };
         Ok(self
             .client()
-            .put_document(self.request(request)?)
+            .put_document(self.scope.request(request)?)
             .await?
             .into_inner())
     }
@@ -135,7 +131,7 @@ impl Documents for HostDocuments<'_> {
         };
         let page = self
             .client()
-            .list_documents(self.request(request)?)
+            .list_documents(self.scope.request(request)?)
             .await?
             .into_inner();
         Ok(Page {
@@ -150,7 +146,7 @@ impl Documents for HostDocuments<'_> {
             return Ok(false);
         }
         self.client()
-            .delete_document(self.request(DeleteDocumentRequest {
+            .delete_document(self.scope.request(DeleteDocumentRequest {
                 workspace_id: self.workspace.to_string(),
                 document_id: id.to_string(),
             })?)

@@ -4,13 +4,6 @@ default = "crates-io"
 [build]
 rustflags = ["--cfg", "tokio_unstable"]
 
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true
-
 [env]
 # The Python binding is an extension module: CPython's symbols come from
 # the interpreter that loads it, never linked (bindings/python).

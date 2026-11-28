@@ -5,6 +5,7 @@
 //! input order, and none for no documents. How well a model ranks is the
 //! adapter's own test.
 
+use crate::conformance::Case;
 use std::sync::Arc;
 
 use crate::rerank::Reranker;
@@ -26,20 +27,21 @@ fn documents() -> Vec<Arc<str>> {
 }
 
 /// No documents, no scores.
-pub async fn no_documents_no_scores(reranker: &dyn Reranker) {
-    assert!(reranker.score(QUERY, &[]).await.unwrap().is_empty());
+pub async fn no_documents_no_scores(reranker: &dyn Reranker) -> Case {
+    assert!(reranker.score(QUERY, &[]).await?.is_empty());
+    Ok(())
 }
 
 /// One relevance in [0, 1] per document, following the documents when
 /// their order changes.
-pub async fn one_score_per_document_in_input_order(reranker: &dyn Reranker) {
+pub async fn one_score_per_document_in_input_order(reranker: &dyn Reranker) -> Case {
     let documents = documents();
-    let scores = reranker.score(QUERY, &documents).await.unwrap();
+    let scores = reranker.score(QUERY, &documents).await?;
     assert_eq!(scores.len(), documents.len());
     assert!(scores.iter().all(|s| (0.0..=1.0).contains(s)), "{scores:?}");
 
     let reversed: Vec<Arc<str>> = documents.iter().rev().cloned().collect();
-    let mut again = reranker.score(QUERY, &reversed).await.unwrap();
+    let mut again = reranker.score(QUERY, &reversed).await?;
     again.reverse();
     assert!(
         scores
@@ -48,6 +50,7 @@ pub async fn one_score_per_document_in_input_order(reranker: &dyn Reranker) {
             .all(|(a, b)| (a - b).abs() < TOLERANCE),
         "{scores:?} vs {again:?}"
     );
+    Ok(())
 }
 
 /// One `#[tokio::test]` per reranker case, against the reranker `$open`
@@ -73,7 +76,7 @@ macro_rules! rerank_conformance_cases {
             #[tokio::test(flavor = "multi_thread")]
             async fn $case() {
                 let (reranker, _keep) = $open.await;
-                $crate::conformance::rerank::$case(&*reranker).await;
+                $crate::conformance::rerank::$case(&*reranker).await.unwrap();
             }
         )+
     };

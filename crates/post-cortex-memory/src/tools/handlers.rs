@@ -46,12 +46,14 @@ pub struct Caller<'a> {
     pub person: Option<uuid::Uuid>,
 }
 
-/// Run `tool`; `None` for a tool that does not exist.
+/// Run `tool` on the server of release `version` (its health names it);
+/// `None` for a tool that does not exist.
 pub async fn dispatch(
     memory: &Memory,
     tool: &str,
     arguments: Value,
     caller: &Caller<'_>,
+    version: &str,
 ) -> Option<Outcome> {
     let author = caller.author.clone();
     Some(match tool {
@@ -65,7 +67,7 @@ pub async fn dispatch(
         "manage_messages" => messages::handle(memory, arguments, author).await,
         "assemble_context" => assembly::handle(memory, arguments, caller.person).await,
         "manage_entity" => entity::handle(memory, arguments).await,
-        "admin" => admin::handle(memory, arguments).await,
+        "admin" => admin::handle(memory, arguments, version).await,
         _ => return None,
     })
 }

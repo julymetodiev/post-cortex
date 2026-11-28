@@ -25,6 +25,7 @@ fn parameter(name: &str, description: &str, default: &str, pattern: &str) -> Tem
         description: description.to_string(),
         default: default.to_string(),
         pattern: pattern.to_string(),
+        optional: false,
     }
 }
 

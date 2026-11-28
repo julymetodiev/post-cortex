@@ -42,20 +42,16 @@ fn known() -> Vec<ModelInfo> {
         .collect()
 }
 
-fn strings(codes: &[&str]) -> Vec<String> {
-    codes.iter().map(|c| (*c).to_string()).collect()
-}
-
 /// Z.AI's error codes: 1261 prompt too long, 1302 rate limit, 1305
 /// overloaded, 1113 and 1308-1321 a balance, plan or window used up.
 pub fn codes() -> Codes {
-    Codes {
-        context_too_long: strings(&["1261"]),
-        rate_limited: strings(&["1302"]),
-        overloaded: strings(&["1305"]),
-        quota_exhausted: strings(&[
+    Codes::new(
+        &["1261"],
+        &["1302"],
+        &["1305"],
+        &[
             "1113", "1308", "1309", "1310", "1311", "1313", "1314", "1315", "1316", "1317", "1318",
             "1319", "1320", "1321",
-        ]),
-    }
+        ],
+    )
 }

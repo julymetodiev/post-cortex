@@ -48,13 +48,14 @@ pub struct ExportData {
 
 impl ExportData {
     /// An empty archive of `format_version` (with its `schema` URL), made
-    /// at `exported_at`.
+    /// at `exported_at` by the release `release`.
     pub fn new(
         format_version: &str,
         schema: &str,
         export_type: ExportType,
         compression: CompressionType,
         exported_at: DateTime<Utc>,
+        release: &str,
     ) -> Self {
         Self::with_header(ArchiveHeader::new(
             format_version,
@@ -62,6 +63,7 @@ impl ExportData {
             export_type,
             compression,
             exported_at,
+            release,
         ))
     }
 

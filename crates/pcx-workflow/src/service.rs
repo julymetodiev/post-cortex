@@ -12,7 +12,7 @@ use pcx_module_api::{MAX_CALL_DEPTH, ModuleError, ModuleErrorKind, Scope};
 use post_cortex_proto::workflow::{Graph, Run, ToolEntry, Workflow, block::Kind};
 
 use crate::domain::{self, Catalog, Checked, Refusal, Signature, grants};
-use crate::ports::{Kept, Runs, Tools, Workflows};
+use crate::ports::{Kept, Listing, Runs, Tools, Workflows};
 
 /// A refusal of the check as the caller sees it: the field it names.
 fn refused(refusal: &Refusal) -> ModuleError {
@@ -186,7 +186,12 @@ impl<'a> Service<'a> {
     ) -> Result<Vec<(Kept<Workflow>, Option<Kept<Run>>)>, ModuleError> {
         let mut listed = Vec::new();
         for workflow in self.list().await? {
-            let last = runs.of(&workflow.data.name, 1).await?.pop();
+            let listing = Listing {
+                workflow: Some(&workflow.data.name),
+                limit: 1,
+                ..Listing::default()
+            };
+            let last = runs.of(listing).await?.0.pop();
             listed.push((workflow, last));
         }
         Ok(listed)

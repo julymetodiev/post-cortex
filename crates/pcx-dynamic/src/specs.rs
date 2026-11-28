@@ -4,8 +4,9 @@
 //! The `dynamic` module's RPCs as tools, its document kind, its events.
 
 use pcx_module_api::DocumentKind;
+use pcx_module_api::{Effect, Visibility};
 use post_cortex_proto::dynamic::{DynamicModule, VersionApproved, VersionRemoved};
-use post_cortex_proto::module::{Effect, EmittedEvent, Rpc, ToolVisibility};
+use post_cortex_proto::module::{EmittedEvent, Rpc};
 use prost::Name;
 
 use crate::domain::{KIND_NAME, MODULE_ID};
@@ -21,36 +22,30 @@ pub const VERSION_REMOVED: &str = "dynamic.version_removed";
 /// Each RPC, its tool (none: no agent calls it), whether only its view calls
 /// that tool, and its effect. An agent reads with `Get` and writes with
 /// `Install`.
-const RPCS: [(&str, &str, bool, Effect); 7] = [
-    ("Install", "dynamic_install", false, Effect::External),
-    ("List", "dynamic_list", false, Effect::Read),
-    ("Get", "dynamic_get", false, Effect::Read),
-    ("Edit", "dynamic_edit", true, Effect::External),
-    ("Files", "dynamic_files", true, Effect::Read),
-    ("Remove", "dynamic_remove", false, Effect::Write),
-    ("ListApproved", "", false, Effect::Read),
+const RPCS: [(&str, &str, Visibility, Effect); 7] = [
+    (
+        "Install",
+        "dynamic_install",
+        Visibility::Both,
+        Effect::External,
+    ),
+    ("List", "dynamic_list", Visibility::Both, Effect::Read),
+    ("Get", "dynamic_get", Visibility::Both, Effect::Read),
+    ("Edit", "dynamic_edit", Visibility::App, Effect::External),
+    ("Files", "dynamic_files", Visibility::App, Effect::Read),
+    ("Remove", "dynamic_remove", Visibility::Both, Effect::Write),
+    ("ListApproved", "", Visibility::Both, Effect::Read),
 ];
 
 /// An RPC's path.
 #[must_use]
 pub fn path(method: &str) -> String {
-    format!("/{SERVICE}/{method}")
+    pcx_module_api::rpc_path(SERVICE, method)
 }
 
 /// Every RPC of the module, as its manifest names it.
 pub fn rpcs() -> Vec<Rpc> {
-    RPCS.iter()
-        .map(|(method, tool, view_only, effect)| Rpc {
-            method: path(method),
-            tool: (*tool).to_string(),
-            visibility: if *view_only {
-                vec![ToolVisibility::App.into()]
-            } else {
-                Vec::new()
-            },
-            effect: (*effect).into(),
-        })
-        .collect()
+    pcx_module_api::rpcs(SERVICE, &RPCS)
 }
 
 /// Its kind: a module titled by its id, found by search.

@@ -6,20 +6,12 @@
 //! form; its conversations, each one's detail its actions, each action's
 //! its whole input.
 
-use pcx_module_api::view::build::{bar, fields, node, settings, source, stack};
-use pcx_module_api::view::{Body, Chat, Column, Format, List, Table, View, component};
+use pcx_module_api::view::build::{bar, column, fields, node, settings, source, stack};
+use pcx_module_api::view::{Body, Chat, Format, List, Table, View, component};
 use serde_json::json as value;
 
 use crate::domain::MODULE_ID;
 use crate::specs::path;
-
-fn column(field: &str, label: &str, format: Format) -> Column {
-    Column {
-        field: field.to_string(),
-        label: label.to_string(),
-        format: format.into(),
-    }
-}
 
 /// The chief's views.
 pub fn views() -> Vec<View> {
@@ -89,7 +81,7 @@ mod tests {
     /// The view fits the module's RPCs, as the host checks it at load.
     #[test]
     fn the_view_fits_the_rpcs() {
-        let module = crate::ChiefModule::new();
+        let module = crate::ChiefModule::new("0.0.0");
         pcx_module_api::view::check(module.manifest()).unwrap();
         assert_eq!(views().len(), 1);
     }

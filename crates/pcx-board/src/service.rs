@@ -112,7 +112,7 @@ impl<'a> Service<'a> {
         if let Some(key) = &key {
             let tasks = self.board_tasks(&owner.document.id).await?;
             if let Some(known) = tasks.iter().find(|t| &t.data.key == key) {
-                let talk = self.talk(Some(&known.document.id)).await?;
+                let talk = self.talk(&known.document.id).await?;
                 return Ok(Added {
                     task: placed(&owner.data, known.clone(), &tasks, &talk),
                     existing: true,
@@ -239,7 +239,7 @@ impl<'a> Service<'a> {
         let text = edit.text.unwrap_or(current.document.text);
         let changed = self.change(Kind::Task, id, version, &task, &text).await?;
         let tasks = with(tasks, &changed);
-        let talk = self.talk(Some(id)).await?;
+        let talk = self.talk(id).await?;
         Ok(placed(&board.data, changed, &tasks, &talk))
     }
 
@@ -254,8 +254,11 @@ impl<'a> Service<'a> {
             .map(|c| domain::column(&owner.data, Some(c)))
             .transpose()
             .map_err(broken)?;
-        let tasks = self.board_tasks(&owner.document.id).await?;
-        let talk = self.talk(None).await?;
+        // Read at once, not one after another: each is a few round trips.
+        let (tasks, talk) = tokio::try_join!(
+            self.board_tasks(&owner.document.id),
+            self.board_talk(&owner.document.id)
+        )?;
         let every: Vec<Placed> = in_order(&owner.data, &tasks)
             .into_iter()
             .map(|t| placed(&owner.data, t.clone(), &tasks, &talk))
@@ -295,7 +298,7 @@ impl<'a> Service<'a> {
             _ => None,
         };
         let tasks = self.board_tasks(&board.document.id).await?;
-        let talk = self.talk(None).await?;
+        let talk = self.board_talk(&board.document.id).await?;
         let task = placed(&board.data, task, &tasks, &talk);
         let related = related(&board.data, &task, &tasks, &talk);
         // The workspace's, newest first: the task's, oldest first.
@@ -337,7 +340,11 @@ impl<'a> Service<'a> {
         if let Some(answered) = &answers {
             self.get::<Comment>(Kind::Comment, answered).await?;
         }
-        let comment = domain::comment(id, text, answers, attachments).map_err(broken)?;
+        let on = domain::OnTask {
+            task: id,
+            board: &task.data.board,
+        };
+        let comment = domain::comment(on, text, answers, attachments).map_err(broken)?;
         self.create(Kind::Comment, &comment, text.trim()).await
     }
 
@@ -394,21 +401,39 @@ impl<'a> Service<'a> {
         self.all(Kind::Task, Some((&of, &["board"]))).await
     }
 
-    /// The comments and decisions of task `id`, or of every task.
-    async fn talk(&self, id: Option<&str>) -> Result<Talk, ModuleError> {
-        match id {
-            Some(id) => {
-                let of: Comment = of_task(id, |c: &mut Comment, task| c.task = task);
-                Ok(Talk {
-                    comments: self.all(Kind::Comment, Some((&of, &["task"]))).await?,
-                    decisions: self.decisions_of(id).await?,
-                })
-            }
-            None => Ok(Talk {
-                comments: self.all(Kind::Comment, None).await?,
-                decisions: self.all(Kind::Decision, None).await?,
-            }),
-        }
+    /// The comments and decisions of task `id`.
+    async fn talk(&self, id: &str) -> Result<Talk, ModuleError> {
+        let of: Comment = of_task(id, |c: &mut Comment, task| c.task = task);
+        let (comments, decisions) = tokio::try_join!(
+            self.all(Kind::Comment, Some((&of, &["task"]))),
+            self.decisions_of(id)
+        )?;
+        Ok(Talk {
+            comments,
+            decisions,
+        })
+    }
+
+    /// The comments and decisions of the tasks of board `board`: read by the
+    /// board they name, so a listing reads its own board's, not the
+    /// workspace's (cf1763e8).
+    async fn board_talk(&self, board: &str) -> Result<Talk, ModuleError> {
+        let comments = Comment {
+            board: board.to_string(),
+            ..Comment::default()
+        };
+        let decisions = Decision {
+            board: board.to_string(),
+            ..Decision::default()
+        };
+        let (comments, decisions) = tokio::try_join!(
+            self.all(Kind::Comment, Some((&comments, &["board"]))),
+            self.all(Kind::Decision, Some((&decisions, &["board"])))
+        )?;
+        Ok(Talk {
+            comments,
+            decisions,
+        })
     }
 
     /// The decisions of task `id`, the newest first.
@@ -460,6 +485,7 @@ impl<'a> Service<'a> {
 
 mod boards;
 mod decisions;
+mod fill;
 mod moves;
 mod placed;
 mod rules;

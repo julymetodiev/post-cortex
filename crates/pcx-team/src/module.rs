@@ -9,13 +9,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_module_api::agent::Turns;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
     API_VERSION, Capability, Event, EventKind, FailurePolicy, HostContext, Manifest, MemoryFilter,
-    MemoryWrite, Module, ModuleAvailable, ModuleError, ModuleErrorKind, ModuleHost, ModuleKind,
-    Outcome, Resource, Scope, Subscription,
+    MemoryWrite, Module, ModuleAvailable, ModuleError, ModuleHost, ModuleKind, Outcome, Scope,
+    Subscription,
 };
 use post_cortex_proto::team::TeamConfig;
 use post_cortex_proto::team::teams_server::TeamsServer;
@@ -80,16 +79,13 @@ impl Running {
 
 /// The running module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Running>>>;
+pub type Shared = pcx_module_api::Slot<Running>;
 
-/// The running module of `shared`.
-///
-/// # Errors
-/// `FailedPrecondition` before it starts.
-pub fn running(shared: &Shared) -> Result<Running, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(ModuleErrorKind::FailedPrecondition, "team has not started")
-    })
+impl pcx_module_api::Stop for Running {
+    /// Stop every turn and every wait of its runner.
+    fn stop(&self) {
+        self.runner.stop();
+    }
 }
 
 /// The `team` module.
@@ -103,13 +99,14 @@ impl TeamModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Agents with roles and authority, teams of them, and the trust a person gives each team.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::WriteMemory.into()],
@@ -141,14 +138,8 @@ impl TeamModule {
                 turns: true,
                 ..Manifest::default()
             },
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for TeamModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -162,7 +153,7 @@ impl Module for TeamModule {
         let config: TeamConfig = ctx.config()?;
         let runner = Runner::new(Arc::clone(&ctx.host), ctx.channel.clone(), config);
         runner.recover();
-        *self.running.lock() = Some(Running {
+        self.running.start(Running {
             runner,
             host: ctx.host,
             channel: ctx.channel,
@@ -173,7 +164,7 @@ impl Module for TeamModule {
     /// Its `pcx.team.v1.Teams` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(TeamsServer::new(
             handlers,
@@ -183,7 +174,7 @@ impl Module for TeamModule {
     /// A change of the board is read in the background: the event is
     /// answered at once.
     async fn on_event(&self, scope: &Scope, event: &Event) -> Result<Outcome, ModuleError> {
-        let runner = running(&self.running)?.runner;
+        let runner = self.running.get()?.runner;
         // A runner connected: the work waiting for it goes on.
         if ModuleAvailable::from_event(event)?.is_some() {
             runner.resume();
@@ -208,21 +199,12 @@ impl Module for TeamModule {
     /// Its members' turns, as `RunTurn` asks them (`member`).
     fn turns(&self) -> Option<Arc<dyn Turns>> {
         Some(Arc::new(TeamTurns {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         }))
     }
 
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("team serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(running) = self.running.lock().take() {
-            running.runner.stop();
-        }
+        self.running.stop();
         Ok(())
     }
 }

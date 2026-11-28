@@ -96,18 +96,14 @@ pub fn table() -> Table {
     Table { known }
 }
 
-fn strings(codes: &[&str]) -> Vec<String> {
-    codes.iter().map(|c| (*c).to_string()).collect()
-}
-
 /// OpenAI's error codes.
 pub fn codes() -> Codes {
-    Codes {
-        context_too_long: strings(&["context_length_exceeded"]),
-        rate_limited: strings(&["rate_limit_exceeded"]),
-        overloaded: strings(&["server_overloaded"]),
-        quota_exhausted: strings(&["insufficient_quota"]),
-    }
+    Codes::new(
+        &["context_length_exceeded"],
+        &["rate_limit_exceeded"],
+        &["server_overloaded"],
+        &["insufficient_quota"],
+    )
 }
 
 #[cfg(test)]

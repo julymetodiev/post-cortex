@@ -13,7 +13,7 @@ use post_cortex_proto::ops::{
 use tonic::{Request, Response, Status};
 
 use crate::domain::Wanted;
-use crate::module::{Shared, running};
+use crate::module::Shared;
 use crate::service::Asked;
 
 /// The service's handlers.
@@ -39,7 +39,7 @@ fn asker(scope: &Scope) -> Result<String, ModuleError> {
 impl Handlers {
     async fn act(&self, scope: &Scope, asked: Asked) -> Result<Response<ActionAnswer>, Status> {
         let asker = asker(scope)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(scope);
         Ok(Response::new(
             running.service(&docs).act(&asker, asked).await?,
@@ -176,7 +176,7 @@ impl Ops for Handlers {
         request: Request<ListActionsRequest>,
     ) -> Result<Response<ActionList>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let limit = request.into_inner().limit as usize;
         Ok(Response::new(running.service(&docs).list(limit).await?))

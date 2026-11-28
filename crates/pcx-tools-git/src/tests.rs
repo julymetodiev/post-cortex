@@ -3,6 +3,7 @@
 
 //! The git tools through a host with the sandbox module (Seatbelt): git and
 //! its hooks under the module's policy, commits by the configured author.
+#![cfg(target_os = "macos")]
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,8 +80,9 @@ async fn fixture_with(config: Value, network: bool, extra: Option<&std::path::Pa
         local_only: false,
     };
     let modules: Vec<Arc<dyn Module>> = vec![
-        Arc::new(GitModule::new()),
+        Arc::new(GitModule::new("0.0.0")),
         Arc::new(SandboxModule::new(
+            "0.0.0",
             Launcher::platform(None).unwrap(),
             scratch.path(),
         )),

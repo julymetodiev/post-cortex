@@ -28,7 +28,6 @@ use post_cortex_proto::ops::{
 };
 use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
-use tonic::Request;
 
 use crate::domain::MODULE_ID;
 use crate::ports::{Board, Clock, Cluster, Decision, Nomad, Patch, Teller};
@@ -166,12 +165,6 @@ impl HostWorld {
             cancel: self.stop.child_token(),
         }
     }
-
-    fn request<T>(scope: &Scope, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
-    }
 }
 
 /// An answer of `who` to `path` that is not what it sends.
@@ -298,17 +291,15 @@ impl Board for HostWorld {
     ) -> Result<DecisionRecord, ModuleError> {
         let scope = self.scope(&decision.workspace, author);
         let decided = BoardsClient::new(self.channel.clone())
-            .decide(Self::request(
-                &scope,
-                DecideRequest {
-                    workspace_id: decision.workspace.clone(),
-                    task: decision.task,
-                    what: decision.what,
-                    why: decision.why,
-                    risk: Risk::Operations.into(),
-                    stakes: Some(decision.stakes),
-                },
-            )?)
+            .decide(scope.request(DecideRequest {
+                workspace_id: decision.workspace.clone(),
+                task: decision.task,
+                what: decision.what,
+                why: decision.why,
+                risk: Risk::Operations.into(),
+                stakes: Some(decision.stakes),
+                run: String::new(),
+            })?)
             .await?
             .into_inner();
         Ok(decided)
@@ -322,13 +313,10 @@ impl Board for HostWorld {
     ) -> Result<Option<DecisionRecord>, ModuleError> {
         let scope = self.scope(workspace, MODULE_ID);
         let thread = BoardsClient::new(self.channel.clone())
-            .get_task(Self::request(
-                &scope,
-                GetTaskRequest {
-                    workspace_id: workspace.to_string(),
-                    task: task.to_string(),
-                },
-            )?)
+            .get_task(scope.request(GetTaskRequest {
+                workspace_id: workspace.to_string(),
+                task: task.to_string(),
+            })?)
             .await?
             .into_inner();
         Ok(thread.decisions.into_iter().find(|d| d.id == id))
@@ -343,14 +331,11 @@ impl Board for HostWorld {
     ) -> Result<(), ModuleError> {
         let scope = self.scope(workspace, author);
         BoardsClient::new(self.channel.clone())
-            .withdraw_decision(Self::request(
-                &scope,
-                WithdrawDecisionRequest {
-                    workspace_id: workspace.to_string(),
-                    decision: id.to_string(),
-                    why: why.to_string(),
-                },
-            )?)
+            .withdraw_decision(scope.request(WithdrawDecisionRequest {
+                workspace_id: workspace.to_string(),
+                decision: id.to_string(),
+                why: why.to_string(),
+            })?)
             .await?;
         Ok(())
     }
@@ -358,15 +343,12 @@ impl Board for HostWorld {
     async fn comment(&self, workspace: &str, task: &str, text: &str) -> Result<(), ModuleError> {
         let scope = self.scope(workspace, MODULE_ID);
         BoardsClient::new(self.channel.clone())
-            .add_comment(Self::request(
-                &scope,
-                AddCommentRequest {
-                    workspace_id: workspace.to_string(),
-                    task: task.to_string(),
-                    text: text.to_string(),
-                    ..AddCommentRequest::default()
-                },
-            )?)
+            .add_comment(scope.request(AddCommentRequest {
+                workspace_id: workspace.to_string(),
+                task: task.to_string(),
+                text: text.to_string(),
+                ..AddCommentRequest::default()
+            })?)
             .await?;
         Ok(())
     }

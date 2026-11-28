@@ -1,6 +1,6 @@
 [package]
 name = "pcx-scheduler"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "scheduler", "cron", "jobs"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-scheduler"
 
-[[bin]]
-name = "pcx-scheduler"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true

@@ -12,20 +12,17 @@ mod compute;
 mod turn;
 mod write;
 
-pub use board::{ADD_TASK, DECIDE, GET_TASK, approved, declined};
-
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use board::{ADD_TASK, DECIDE, GET_TASK, approved, declined};
 use pcx_expr::Value as Expr;
+use pcx_expr::schema::Field;
 use pcx_module_api::{Effect, ModuleError, ModuleErrorKind, Scope};
 use post_cortex_proto::module::BusEvent;
-use post_cortex_proto::workflow::{
-    Block, Failure, Fired, Graph, StateEntry, Step, Workflow, block::Kind,
-};
+use post_cortex_proto::workflow::block::Kind;
+use post_cortex_proto::workflow::{Block, Failure, Fired, Graph, StateEntry, Step, Workflow};
 use prost_reflect::DynamicMessage;
-
-use pcx_expr::schema::Field;
 
 use crate::domain::{self, Act, Catalog, Work, failure, kinds};
 use crate::ports::Kept;
@@ -172,7 +169,13 @@ impl Actor {
                 let end = match asked {
                     Ok(answer) => {
                         self.spent(answer.tokens).await?;
-                        read(output, &answer.answer)
+                        match answer.answer {
+                            Some(answer) => read(output, &answer),
+                            None => Ended::Failed(failure(
+                                kinds::ANSWER,
+                                "the model gave no answer through its tool",
+                            )),
+                        }
                     }
                     Err(failed) => Ended::Failed(failed),
                 };

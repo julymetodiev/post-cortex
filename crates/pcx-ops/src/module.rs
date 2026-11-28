@@ -10,14 +10,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_documents::SharedDocuments;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
     API_VERSION, Capability, DocumentKind, Event, EventKind, FailurePolicy, HostContext, Manifest,
-    MemoryWrite, Module, ModuleError, ModuleErrorKind, ModuleKind, Outcome, Resource, Scope,
+    MemoryWrite, Module, ModuleError, ModuleKind, Outcome, Scope,
 };
-use post_cortex_proto::module::{Effect, MemoryFilter, Rpc, Subscription};
+use pcx_module_api::{Effect, Visibility};
+use post_cortex_proto::module::{MemoryFilter, Subscription};
 use post_cortex_proto::ops::ops_server::OpsServer;
 use post_cortex_proto::ops::{Action, OpsConfig};
 use prost::Name;
@@ -40,16 +40,46 @@ const SERVICE: &str = "pcx.ops.v1.Ops";
 
 /// Each RPC and its tool name: all an agent may call (the policy or a
 /// person approves each action).
-const RPCS: [(&str, &str, Effect); 9] = [
-    ("Restart", "ops_restart", Effect::External),
-    ("DeletePod", "ops_delete_pod", Effect::External),
-    ("CleanJobs", "ops_clean_jobs", Effect::External),
-    ("Scale", "ops_scale", Effect::External),
-    ("ResizeVolume", "ops_resize_volume", Effect::External),
-    ("NewAllocation", "ops_new_allocation", Effect::External),
-    ("RunPeriodic", "ops_run_periodic", Effect::External),
-    ("RevertJobs", "ops_revert_jobs", Effect::External),
-    ("ListActions", "ops_actions", Effect::Read),
+const RPCS: [(&str, &str, Visibility, Effect); 9] = [
+    ("Restart", "ops_restart", Visibility::Both, Effect::External),
+    (
+        "DeletePod",
+        "ops_delete_pod",
+        Visibility::Both,
+        Effect::External,
+    ),
+    (
+        "CleanJobs",
+        "ops_clean_jobs",
+        Visibility::Both,
+        Effect::External,
+    ),
+    ("Scale", "ops_scale", Visibility::Both, Effect::External),
+    (
+        "ResizeVolume",
+        "ops_resize_volume",
+        Visibility::Both,
+        Effect::External,
+    ),
+    (
+        "NewAllocation",
+        "ops_new_allocation",
+        Visibility::Both,
+        Effect::External,
+    ),
+    (
+        "RunPeriodic",
+        "ops_run_periodic",
+        Visibility::Both,
+        Effect::External,
+    ),
+    (
+        "RevertJobs",
+        "ops_revert_jobs",
+        Visibility::Both,
+        Effect::External,
+    ),
+    ("ListActions", "ops_actions", Visibility::Both, Effect::Read),
 ];
 
 /// The deadline of an approved action's run in the background.
@@ -136,17 +166,13 @@ impl Running {
 
 /// The running module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Arc<Running>>>>;
+pub type Shared = pcx_module_api::Slot<Arc<Running>>;
 
-/// The running module of `shared`.
-///
-/// # Errors
-/// `Unavailable` before it starts.
-pub fn running(shared: &Shared) -> Result<Arc<Running>, ModuleError> {
-    shared
-        .lock()
-        .clone()
-        .ok_or_else(|| ModuleError::new(ModuleErrorKind::Unavailable, "ops has not started"))
+impl pcx_module_api::Stop for Running {
+    /// End what it started: its tasks end with its token.
+    fn stop(&self) {
+        self.stop.cancel();
+    }
 }
 
 /// The `ops` module.
@@ -160,13 +186,14 @@ impl OpsModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Changes a running system only through typed actions (Kubernetes: restart, delete a pod, clean jobs, scale, grow a volume; Nomad: a new allocation, a periodic job launched, jobs reverted), each a board decision run once the team's trust or a person approves it.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::Network.into(), Capability::WriteMemory.into()],
@@ -190,25 +217,11 @@ impl OpsModule {
                 }],
                 services: vec![SERVICE.to_string()],
                 descriptors: post_cortex_proto::OPS_DESCRIPTOR_SET.to_vec(),
-                rpcs: RPCS
-                    .iter()
-                    .map(|(method, tool, effect)| Rpc {
-                        method: format!("/{SERVICE}/{method}"),
-                        tool: (*tool).to_string(),
-                        visibility: Vec::new(),
-                        effect: (*effect).into(),
-                    })
-                    .collect(),
+                rpcs: pcx_module_api::rpcs(SERVICE, &RPCS),
                 ..Manifest::default()
             },
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for OpsModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -229,16 +242,14 @@ impl Module for OpsModule {
             stop,
         });
         running.watch();
-        if let Some(old) = self.running.lock().replace(running) {
-            old.stop.cancel();
-        }
+        self.running.start(running);
         Ok(())
     }
 
     /// Its `pcx.ops.v1.Ops` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(OpsServer::new(
             handlers,
@@ -248,7 +259,7 @@ impl Module for OpsModule {
     /// A decision written: its action runs in the background when it was
     /// approved; the event is answered at once.
     async fn on_event(&self, _scope: &Scope, event: &Event) -> Result<Outcome, ModuleError> {
-        let running = running(&self.running)?;
+        let running = self.running.get()?;
         if let MemoryWrite::Document {
             id, deleted: false, ..
         } = MemoryWrite::from_event(event)?
@@ -264,17 +275,8 @@ impl Module for OpsModule {
         Ok(Outcome::default())
     }
 
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("ops serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(running) = self.running.lock().take() {
-            running.stop.cancel();
-        }
+        self.running.stop();
         Ok(())
     }
 }

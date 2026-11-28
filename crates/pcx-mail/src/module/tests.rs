@@ -14,7 +14,7 @@ use crate::domain::Route;
 
 #[test]
 fn the_host_reads_its_settings_and_keeps_its_secrets() {
-    let module = MailModule::new();
+    let module = MailModule::new("0.0.0");
     let form = ConfigType::of(module.manifest()).unwrap().unwrap();
     let config = form
         .from_json(&json!({

@@ -53,11 +53,10 @@ pub fn send(
     text: &str,
 ) -> Result<tonic::Request<SendRequest>, ModuleError> {
     let to = destination(named)?;
-    let mut request = tonic::Request::new(SendRequest {
+    let mut request = scope.request(SendRequest {
         destination: to.name.to_string(),
         text: text.to_string(),
-    });
-    scope.to_metadata(request.metadata_mut())?;
+    })?;
     if let Some(module) = to.module {
         let target = AsciiMetadataValue::try_from(module).map_err(|_| {
             ModuleError::new(

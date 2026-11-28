@@ -12,7 +12,7 @@ use pcx_module_api::{ModuleError, ModuleErrorKind, Scope};
 use tokio::sync::mpsc;
 
 use crate::service::{Asker, Conversation};
-use crate::wiring::{self, Shared, Wired};
+use crate::wiring::{Shared, Wired};
 
 /// The chief's turns.
 pub struct ChiefTurns {
@@ -50,7 +50,7 @@ impl Turns for ChiefTurns {
             author,
             channel: scope.caller_module.as_deref().unwrap_or_default(),
         };
-        let wired = Wired::new(wiring::running(&self.shared)?, scope).await?;
+        let wired = Wired::new(self.shared.get()?, scope).await?;
         let ports = wired.ports();
         let asked = wired
             .chief(&ports)

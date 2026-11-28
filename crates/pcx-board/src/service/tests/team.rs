@@ -41,6 +41,7 @@ async fn with_a_team_only_its_members_decide_and_close_within_their_authority() 
             "ready",
             Risk::None,
             Stakes::default(),
+            None,
         )
         .await
         .unwrap_err();
@@ -63,6 +64,7 @@ async fn with_a_team_only_its_members_decide_and_close_within_their_authority() 
         "ready",
         Risk::None,
         Stakes::default(),
+        None,
     )
     .await
     .unwrap();
@@ -125,6 +127,7 @@ async fn the_teams_policy_approves_within_its_limits_and_a_person_revokes() {
             "needed",
             Risk::Money,
             spend(30),
+            None,
         )
         .await
         .unwrap();
@@ -136,13 +139,21 @@ async fn the_teams_policy_approves_within_its_limits_and_a_person_revokes() {
             "needed",
             Risk::Money,
             spend(40),
+            None,
         )
         .await
         .unwrap();
     assert!(second.data.by_policy());
     // 110 in a day is past its limit: a person decides.
     let third = ana
-        .decide(&task.document.id, "a logo", "nice", Risk::Money, spend(40))
+        .decide(
+            &task.document.id,
+            "a logo",
+            "nice",
+            Risk::Money,
+            spend(40),
+            None,
+        )
         .await
         .unwrap();
     assert!(third.data.pending());
@@ -160,6 +171,7 @@ async fn the_teams_policy_approves_within_its_limits_and_a_person_revokes() {
             "old",
             Risk::Data,
             Stakes::default(),
+            None,
         )
         .await
         .unwrap();
@@ -169,10 +181,14 @@ async fn the_teams_policy_approves_within_its_limits_and_a_person_revokes() {
         Some("the policy would not approve it: the trust does not approve data by itself")
     );
 
-    ana.approve(&third.document.id, third.document.version, None)
-        .await
-        .unwrap();
-    ana.approve(&data.document.id, data.document.version, None)
+    ana.approve(
+        &third.document.id,
+        third.document.version,
+        Verdict::default(),
+    )
+    .await
+    .unwrap();
+    ana.approve(&data.document.id, data.document.version, Verdict::default())
         .await
         .unwrap();
     let moved = ana
@@ -181,7 +197,11 @@ async fn the_teams_policy_approves_within_its_limits_and_a_person_revokes() {
         .unwrap()
         .task;
     let revoked = ana
-        .revoke(&first.document.id, first.document.version)
+        .revoke(
+            &first.document.id,
+            first.document.version,
+            Verdict::default(),
+        )
         .await
         .unwrap();
     assert!(revoked.data.pending());
@@ -191,7 +211,11 @@ async fn the_teams_policy_approves_within_its_limits_and_a_person_revokes() {
         .unwrap_err();
     assert_eq!(held.kind, ModuleErrorKind::FailedPrecondition);
     let again = ana
-        .revoke(&revoked.document.id, revoked.document.version)
+        .revoke(
+            &revoked.document.id,
+            revoked.document.version,
+            Verdict::default(),
+        )
         .await
         .unwrap_err();
     assert_eq!(again.kind, ModuleErrorKind::FailedPrecondition);
@@ -244,6 +268,7 @@ async fn an_owner_of_the_organisation_closes_outside_every_team() {
             "ready",
             Risk::None,
             Stakes::default(),
+            None,
         )
         .await
         .unwrap();

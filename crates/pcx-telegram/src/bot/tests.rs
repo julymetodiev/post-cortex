@@ -26,7 +26,8 @@ async fn fake(
     match method.as_str() {
         "getUpdates" => r#"{"ok": true, "result": [
             {"update_id": 7, "message": {"message_id": 3, "from": {"id": 42, "is_bot": false},
-              "chat": {"id": -100, "type": "group"}, "text": "status?", "date": 1}},
+              "chat": {"id": -100, "type": "group"}, "text": "status?", "date": 1,
+              "reply_to_message": {"message_id": 11, "chat": {"id": -100}, "text": "Why?"}}},
             {"update_id": 8, "callback_query": {"id": "q1", "from": {"id": 42},
               "message": {"message_id": 9, "chat": {"id": -100}}, "data": "a:1", "chat_instance": "x"}}
         ]}"#
@@ -56,6 +57,11 @@ async fn updates_are_read_from_the_bot_apis_json() {
     let message = updates[0].message.as_ref().unwrap();
     assert_eq!(message.text, "status?");
     assert_eq!(message.chat.as_ref().unwrap().id, -100);
+    assert_eq!(
+        message.reply_to_message.as_ref().map(|m| m.message_id),
+        Some(11),
+        "a reply names the message it answers"
+    );
     let press = updates[1].callback_query.as_ref().unwrap();
     assert_eq!((press.id.as_str(), press.data.as_str()), ("q1", "a:1"));
     assert_eq!(press.from.as_ref().unwrap().id, 42);
@@ -94,6 +100,16 @@ async fn a_message_goes_with_its_buttons_as_the_bot_api_reads_them() {
         !calls[1].1.contains_key("reply_markup"),
         "no buttons, no markup"
     );
+}
+
+#[tokio::test]
+async fn a_question_asks_for_a_reply() {
+    let (url, calls) = api().await;
+    let bot = HttpBot::new(&url, "T0KEN").unwrap();
+    assert_eq!(bot.ask(-100, "Why?").await.unwrap(), 11);
+    let calls = calls.lock().clone();
+    assert_eq!(calls[0].0, "sendMessage");
+    assert_eq!(calls[0].1["reply_markup"], r#"{"force_reply":true}"#);
 }
 
 #[tokio::test]

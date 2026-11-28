@@ -17,7 +17,7 @@ use post_cortex_proto::board::{
 use tonic::{Request, Response, Status};
 
 use crate::adapters::HostPorts;
-use crate::domain::{Board, Comment, Decision, DecisionRules};
+use crate::domain::{Board, Comment, Decision, DecisionRules, Verdict};
 use crate::module::{self, Shared};
 use crate::service::{self, Entry, Placed, Service};
 
@@ -49,7 +49,7 @@ impl Handlers {
     /// A call in `scope`, in its workspace (`named` when its scope names
     /// none).
     fn call<'a>(&self, scope: &'a Scope, named: &str) -> Result<Call<'a>, Status> {
-        let running = module::running(&self.shared)?;
+        let running = self.shared.get()?;
         Ok(Call {
             running,
             scope,
@@ -102,6 +102,14 @@ fn decision(item: Item<Decision>) -> DecisionRecord {
         pending: item.data.pending(),
         decision: Some(item.data),
         updated_at: item.document.updated_at,
+    }
+}
+
+/// What `request` adds to its answer: its note and amended text.
+fn verdict(request: &DecisionRequest) -> Verdict {
+    Verdict {
+        note: request.note.clone(),
+        amended: request.amended.clone(),
     }
 }
 
@@ -367,6 +375,7 @@ impl Boards for Handlers {
             &request.why,
             risk,
             request.stakes.unwrap_or_default(),
+            Some(request.run.as_str()),
         )
         .await?;
         Ok(Response::new(decision(decided)))
@@ -388,7 +397,7 @@ impl Boards for Handlers {
             scope.author.as_deref(),
             scope.role,
         )
-        .approve(&request.decision, request.version, request.note)
+        .approve(&request.decision, request.version, verdict(&request))
         .await?;
         Ok(Response::new(decision(approved)))
     }
@@ -409,7 +418,7 @@ impl Boards for Handlers {
             scope.author.as_deref(),
             scope.role,
         )
-        .revoke(&request.decision, request.version)
+        .revoke(&request.decision, request.version, verdict(&request))
         .await?;
         Ok(Response::new(decision(revoked)))
     }
@@ -430,7 +439,7 @@ impl Boards for Handlers {
             scope.author.as_deref(),
             scope.role,
         )
-        .decline(&request.decision, request.version, request.note)
+        .decline(&request.decision, request.version, verdict(&request))
         .await?;
         Ok(Response::new(decision(declined)))
     }

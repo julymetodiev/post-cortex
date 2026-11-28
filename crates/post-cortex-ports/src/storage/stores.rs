@@ -10,6 +10,38 @@ use crate::storage::{
     FreshnessStore, MessageStore, SessionStore, WorkspaceStore,
 };
 
+/// A backend that serves every capability port: what [`Stores::of`]
+/// takes. Its persisted embeddings (`VectorStore`) are not among them.
+pub trait Backend:
+    SessionStore
+    + CheckpointStore
+    + WorkspaceStore
+    + MessageStore
+    + CardStore
+    + DocumentStore
+    + DismissalStore
+    + FreshnessStore
+    + EventLog
+    + EventCursors
+    + 'static
+{
+}
+
+impl<B> Backend for B where
+    B: SessionStore
+        + CheckpointStore
+        + WorkspaceStore
+        + MessageStore
+        + CardStore
+        + DocumentStore
+        + DismissalStore
+        + FreshnessStore
+        + EventLog
+        + EventCursors
+        + 'static
+{
+}
+
 /// The ports of one storage backend. Built once at the composition root
 /// from the backend struct; each capability takes the ports it uses.
 #[derive(Clone)]
@@ -40,20 +72,7 @@ impl Stores {
     /// Every capability port of `backend`. Its persisted embeddings
     /// (`VectorStore`) are not among them: the composition hands them to
     /// the `SearchIndex` adapter.
-    pub fn of<B>(backend: Arc<B>) -> Self
-    where
-        B: SessionStore
-            + CheckpointStore
-            + WorkspaceStore
-            + MessageStore
-            + CardStore
-            + DocumentStore
-            + DismissalStore
-            + FreshnessStore
-            + EventLog
-            + EventCursors
-            + 'static,
-    {
+    pub fn of<B: Backend>(backend: Arc<B>) -> Self {
         Self {
             sessions: backend.clone(),
             checkpoints: backend.clone(),

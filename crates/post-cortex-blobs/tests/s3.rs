@@ -7,6 +7,7 @@
 //! `PCX_BLOBS_ACCESS_KEY` and `PCX_BLOBS_SECRET_KEY` (`PCX_BLOBS_REGION`:
 //! `us-east-1` unless set; `PCX_BLOBS_PREFIX`: none unless set). Each case works in a new workspace and deletes
 //! what it put.
+#![cfg(test)]
 
 use post_cortex_blobs::{ObjectBlobs, S3Config};
 
@@ -33,7 +34,7 @@ macro_rules! on_s3 {
             #[ignore = "needs an S3 endpoint"]
             async fn $case() {
                 let store = open().await;
-                post_cortex_ports::conformance::blobs::$case(&store).await;
+                post_cortex_ports::conformance::blobs::$case(&store).await.unwrap();
             }
         )+
     };

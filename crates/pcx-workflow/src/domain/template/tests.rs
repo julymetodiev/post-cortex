@@ -12,6 +12,7 @@ fn parameter(name: &str, default: &str, pattern: &str) -> TemplateParameter {
         description: String::new(),
         default: default.into(),
         pattern: pattern.into(),
+        optional: false,
     }
 }
 
@@ -47,11 +48,12 @@ fn given(values: &[(&str, &str)]) -> HashMap<String, String> {
 
 #[test]
 fn a_template_is_made_a_workflow_with_the_values_given_or_its_defaults() {
-    let workflow = installed(&template(), &given(&[("limit", "20")])).unwrap();
+    let workflow = installed("discord", &template(), &given(&[("limit", "20")])).unwrap();
     assert_eq!(workflow.name, "help", "named as the template");
     assert_eq!(workflow.description, "Hears help");
     assert_eq!(workflow.budgets.unwrap().steps, 20);
     let mine = installed(
+        "discord",
         &template(),
         &given(&[("limit", "5"), ("channel", "support")]),
     )
@@ -69,7 +71,8 @@ fn a_template_is_made_a_workflow_with_the_values_given_or_its_defaults() {
 
 #[test]
 fn a_value_that_breaks_its_pattern_or_names_nothing_is_refused() {
-    let refused = |values: &[(&str, &str)]| installed(&template(), &given(values)).unwrap_err();
+    let refused =
+        |values: &[(&str, &str)]| installed("discord", &template(), &given(values)).unwrap_err();
     assert_eq!(refused(&[]).field, "values.limit", "no default");
     let quote = refused(&[("limit", "1"), ("channel", "x' || true || '")]);
     assert_eq!(
@@ -83,13 +86,13 @@ fn a_value_that_breaks_its_pattern_or_names_nothing_is_refused() {
 
     let mut unnamed = template();
     unnamed.workflow = unnamed.workflow.replace("${channel}'", "${chanel}'");
-    let named = installed(&unnamed, &given(&[("limit", "1")])).unwrap_err();
+    let named = installed("discord", &unnamed, &given(&[("limit", "1")])).unwrap_err();
     assert_eq!(named.field, "template.workflow");
     assert!(named.message.contains("${chanel}"), "{}", named.message);
 
     let mut loose = template();
     loose.parameters[0].pattern = String::new();
-    let field = installed(&loose, &given(&[("limit", "1")]))
+    let field = installed("discord", &loose, &given(&[("limit", "1")]))
         .unwrap_err()
         .field;
     assert_eq!(
@@ -99,10 +102,46 @@ fn a_value_that_breaks_its_pattern_or_names_nothing_is_refused() {
 
     let mut wrong = template();
     wrong.workflow = r#"{"graph": {"blocks": "no"}}"#.into();
-    let field = installed(&wrong, &given(&[("limit", "1")]))
+    let field = installed("discord", &wrong, &given(&[("limit", "1")]))
         .unwrap_err()
         .field;
     assert_eq!(field, "template.workflow");
+}
+
+/// An optional parameter may be left out or given empty (its pattern need
+/// not match empty), and a value given still matches its pattern (owner
+/// 2026-11-20: fern-comment's `place`, empty for the daemon's own address).
+#[test]
+fn an_optional_parameter_may_be_empty_and_a_value_given_still_matches() {
+    let mut optional = template();
+    optional.workflow = optional.workflow.replace("Hears ${channel}", "At ${place}");
+    optional.parameters.push(TemplateParameter {
+        optional: true,
+        ..parameter("place", "", "https://[a-z0-9.-]{1,64}")
+    });
+    let left_out = installed("discord", &optional, &given(&[("limit", "1")])).unwrap();
+    assert_eq!(left_out.description, "At ");
+    let empty = installed(
+        "discord",
+        &optional,
+        &given(&[("limit", "1"), ("place", "")]),
+    )
+    .unwrap();
+    assert_eq!(empty.description, "At ");
+    let given_one = installed(
+        "discord",
+        &optional,
+        &given(&[("limit", "1"), ("place", "https://pcx.is")]),
+    )
+    .unwrap();
+    assert_eq!(given_one.description, "At https://pcx.is");
+    let wrong = installed(
+        "discord",
+        &optional,
+        &given(&[("limit", "1"), ("place", "http://x' || '")]),
+    )
+    .unwrap_err();
+    assert_eq!(wrong.field, "values.place");
 }
 
 /// The tools of `manifest`'s RPCs that are tools, by path, as the host
@@ -140,7 +179,7 @@ fn tools_of(manifest: &pcx_module_api::Manifest) -> Vec<(String, crate::domain::
 fn the_discord_templates_make_workflows_that_check_against_its_tools() {
     use pcx_module_api::Module;
 
-    let discord = pcx_discord::DiscordModule::new();
+    let discord = pcx_discord::DiscordModule::new("0.0.0");
     let manifest = discord.manifest();
     let mut tools = tools_of(manifest);
     tools.extend(crate::test_support::board_tools());
@@ -162,8 +201,8 @@ fn the_discord_templates_make_workflows_that_check_against_its_tools() {
         ]
     );
     for shipped in &manifest.workflow_templates {
-        let workflow =
-            installed(shipped, &HashMap::new()).unwrap_or_else(|r| panic!("{}: {r}", shipped.name));
+        let workflow = installed("discord", shipped, &HashMap::new())
+            .unwrap_or_else(|r| panic!("{}: {r}", shipped.name));
         let checked = crate::domain::check(&workflow, &catalog, &BTreeMap::new())
             .unwrap_or_else(|r| panic!("{}: {r}", shipped.name));
         let acts = crate::domain::grants::calling(workflow, &checked.found);
@@ -173,7 +212,7 @@ fn the_discord_templates_make_workflows_that_check_against_its_tools() {
             shipped.name
         );
     }
-    let help = installed(&manifest.workflow_templates[0], &HashMap::new()).unwrap();
+    let help = installed("discord", &manifest.workflow_templates[0], &HashMap::new()).unwrap();
     let checked = crate::domain::check(&help, &catalog, &BTreeMap::new()).unwrap();
     assert_eq!(
         crate::domain::grants::calling(help, &checked.found)
@@ -198,8 +237,9 @@ fn the_help_template_keeps_its_kinds_when_the_answered_tag_is_renamed() {
     use pcx_module_api::Module;
     use post_cortex_proto::workflow::{block::Kind, value};
 
-    let discord = pcx_discord::DiscordModule::new();
+    let discord = pcx_discord::DiscordModule::new("0.0.0");
     let help = installed(
+        "discord",
         &discord.manifest().workflow_templates[0],
         &given(&[("answered_tag", "solved")]),
     )

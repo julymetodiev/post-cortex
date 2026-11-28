@@ -1,6 +1,6 @@
 [package]
 name = "pcx-discord"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "discord", "channel", "community"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-discord"
 
-[[bin]]
-name = "pcx-discord"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true

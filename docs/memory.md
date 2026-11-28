@@ -27,9 +27,66 @@ nothing else of the crate.
 | Documents | a module's documents (section 7, modules together): put (versioned: `expected_version`, a conflict answered as cards answer it; the data checked against its kind's schema; only the owning module writes; W24: every `pcx.v1.Attachment` in the data names a blob its workspace has, else the write is refused), get (the latest, or a version), history, list (by kind, the most recently changed first, paged by storage; a filter names top-level singular scalar fields of the kind's message equal to an example's, any other field refused, and is answered from the document's keys, below), delete; the latest version's title and text in the search index, earlier ones only in the history | DocumentStore, SearchIndex, BlobStore |
 | Blobs | (W24) put (the bytes and their media type, checked against their first bytes: PNG, JPEG, WebP or GIF; or a module's message, `application/x-protobuf` as its putter declares it in the first chunk (owner 2026-10-31: a workflow step's large output); at most 10 MB; answers the SHA-256, size and media type, and the width and height of an image), get, stat; a blob is kept while a document of its workspace names it (by a `pcx.v1.Attachment` anywhere in its data, in any version; owner 2026-10-26): the sweep deletes the others once they were put more than a day ago (the daemon runs it daily; a workspace with a document whose kind no running module declares is left as it is), and deleted with its workspace; the RPCs of `pcx.v1.Blobs` (`PutBlob`, `GetBlob`, `StatBlob`; a service of its own beside `PostCortex`, for modules and clients) and the browser transfer (`POST /v1/blobs?workspace_id=` with the image as the body, as import's, and `POST /v1/blobs/link` for a single-use download link) | BlobStore, DocumentStore |
 | Messages | append (stores the turns, checks the session without loading it, queues their embedding), page, stats (of one stream, or of many in one read: count, first and last position with their times, the authors, from a summary every write of a stream keeps in its own transaction; a stream written before the summary existed gets it from its rows the first time it is read), delete, retention | MessageStore, SessionStore |
-| Transfer | export (records the embedding model), preview, import (refuses another model's vectors before writing) | all stores, SearchIndex, ArchiveCodec |
+| Transfer | export (records the embedding model), preview, import (refuses another model's vectors before writing); every export and import is a transfer job (below) | all stores, SearchIndex, ArchiveCodec, TransferStore |
 | Freshness | source registration, staleness, invalidation scoped to a session; one state machine (registered, stale, re-registered, orphan) persisted identically by every adapter | FreshnessStore |
 | Admin | health (the one `Health` payload of every transport), warm-up, vectorization passes and stats, query cache, shutdown flush | all |
+
+### Transfer jobs (owner 2026-11-27)
+
+An export or an import runs as a job of the memory instance, never inside the request that asked
+for it (prod 2026-11-27: an export's download counted every session before its first byte and
+the page waited on it; an import ran inside one HTTP request, and a dropped request stopped it
+halfway, before memory was brought in step).
+
+- **One at a time.** An instance runs one transfer job at a time, exports and imports together,
+  in the order they were started; the others wait (`queued`). So a transfer never takes more of
+  the stores than one reader or writer, and the instance's other calls go on beside it.
+- **To its end.** A job runs to its end whatever happens to the call, the connection or the page
+  that started it. A job that was queued or running when the instance stopped is `failed` ("the
+  instance stopped; start it again") when the instance next starts.
+- **A job** (`TransferJob`): its id, kind (export, import), its scope (everything, a workspace,
+  sessions), the person it is for (`x-pcx-person`, docs/host.md; none for a local daemon or a
+  key's agent), when it was started and finished, its state and its progress: `queued`,
+  `counting` (export: sessions counted of all), `writing` (sessions written of all, from the
+  header's or the preview's counts), `settling` (import: memory brought in step, imported
+  messages embedded), `done` (export: the file's name and size, until when it is kept; import:
+  the `ImportResult`) or `failed` (why, as the error's message). A person sees and reads only
+  their own jobs; a call for no person sees every job. A call with a reach (`x-pcx-reach`,
+  docs/connect.md 4a; owner 2026-11-27) sees, reads and downloads only the jobs whose scope is a
+  workspace it reaches (`GetTransfer` of another is NotFound, `ListTransfers` leaves it out), so
+  a grant limited to some workspaces exports its workspaces end to end; staging and starting an
+  import stay refused to it, as an import was.
+- **Export.** Starting one answers the job at once; an export of the scope a queued or running
+  export of the same person covers answers that job (one export per scope at a time). The job counts and writes the archive (the
+  two passes of `ExportPlan`) into the instance's `TransferStore`. A done export is kept **24
+  hours**; it is read as a stream as often as asked while kept (gRPC `ReadExport`; the browser's
+  single-use link per download). An export counts as one when read.
+- **Import.** The archive is uploaded once: it is spooled, scanned (the preview pass, which refuses
+  a broken archive or another model's vectors) and kept in the `TransferStore` as a staged import
+  with its preview, **1 hour**. A started import's job carries that preview, with the import's
+  settings, in `result` (not committed) until it ends, so a gateway counts what it will write
+  (the archive's counts after its filters) as it counted a committed `Import` (owner
+  2026-11-27). Confirming it with the import's settings starts the job, which
+  reads the staged archive, writes it and brings memory in step (`Transfer::import`); the staged
+  archive is deleted when the job ends. A staged import is the person's who uploaded it.
+- **The sweep.** Every hour, and at start, the instance deletes the done exports older than 24
+  hours, the staged imports older than 1 hour and the finished jobs older than 24 hours, files
+  and records together.
+- **The calls** (`pcx.v1.PostCortex`): `StartExport` (the `ExportRequest`; the job),
+  `StageImport` (the archive in chunks, as `Import`'s; the staged import: id, preview, until
+  when), `StartImport` (the staged id and the `ImportSettings`; the job), `GetTransfer` (a job),
+  `ListTransfers` (the jobs still kept, newest first), `ReadExport` (a done export's file in
+  chunks). In the operation table `StartExport` is `export.start` (counts nothing), `ReadExport`
+  `export.read`, and `Export` stays `export`; an export counts when its file is read (`Export`,
+  `ReadExport`, a download link's `GET`). `Export` and `Import` stay for streaming clients (`pcx export`, `pcx import`): each
+  starts the job and waits for it, then streams the file (`Export`) or answers the result
+  (`Import`, with `settings.commit`; without it a preview, which stages nothing). Every way in
+  goes through the same `Transfer` methods.
+- **Port.** `TransferStore` keeps the jobs' records and files: put a job's record, list and get
+  them, put a file from a local file (streamed, never whole in memory), read a file as a stream,
+  delete a job's record and files. Its adapter (`post-cortex-blobs`, `ObjectTransfers`) is any
+  object store under the prefix `transfers/`: the daemon's data directory
+  (`<data_dir>/transfers`), the S3 bucket of a cloud tenant under its prefix, memory in tests.
 
 `Radar` as its own service comes with its first consumer; dismissals are part of Views today.
 The change feed's first consumers are the app's live views (`WatchActivity`) and the local
@@ -49,7 +106,8 @@ mirror.
 - **Storage ports** (one trait each): `SessionStore` (the session, its records and its entity
   graph: they are written in one batch, so one port), `WorkspaceStore`, `MessageStore`,
   `CardStore`, `DocumentStore` (W14: a module's documents and their versions), `DismissalStore`,
-  `CheckpointStore`, `FreshnessStore`; `ChangeLog` (local mirror)
+  `CheckpointStore`, `FreshnessStore`; `TransferStore` (the transfer jobs and their files,
+  above; an object store, not a storage backend's); `ChangeLog` (local mirror)
   is added with its first consumer. Every port returns the typed `PortError`.
 - **Document keys and pages** (owner 2026-11-06, task `f47c5546`): a list of documents reads
   only the page it answers, filtered or not, however many documents the kind has.
@@ -219,9 +277,12 @@ its transport does, so a gateway holds no parsing of its own:
 - a malformed id, an unknown tool, action, RPC or route, or a request that does not decode is a
   `ClassifyError`, never a dropped value or a default; an import with `settings.commit` false
   counts as a read;
-- `browser` classifies the browser transfer (`POST /v1/import`, `POST /v1/export`) as the
-  `Import` and `Export` RPCs it maps to; behind a gateway an instance's download links point under
-  the path the gateway routes to it (`BrowserAccess::Proxied { link_base }`);
+- `browser` classifies the browser transfer as the RPCs it maps to: `POST /v1/export`
+  (`StartExport`), `POST /v1/import` (`StageImport`), `POST /v1/import/{staged}` (`StartImport`),
+  `GET /v1/transfers` (`ListTransfers`), `GET /v1/transfers/{id}` (`GetTransfer`) and
+  `POST /v1/transfers/{id}/link` (`ReadExport`: a single-use download link of a done export);
+  behind a gateway an instance's download links point under the path the gateway routes to it
+  (`BrowserAccess::Proxied { link_base }`);
 - `host` reads a call of the host's generic gRPC service `pcx.module.v1.Host` (`None` for
   another service): `ListTools` is a read, `Invoke` names a tool and its input, classified as the
   MCP call of that tool (`mcp`; an `UnknownTool` is a module's tool); `host_answer` gives the
@@ -265,8 +326,9 @@ Published crate names stay (`post-cortex-*` are on crates.io); responsibilities 
 | `post-cortex-embeddings` | adapter | implements the embedding engine, reranker and `SearchIndex` ports: embedding backends (model loaded on first use), rerankers, kernels, and the in-memory `SearchIndex` (contiguous normalised vector arena with exact scan, ANN only behind a measured recall gate; BM25 lexical index) built over a storage adapter's persisted entries. No PQ until a trained int8 path is designed |
 | `post-cortex-storage` | adapters | RocksDB and SurrealDB adapters of the storage ports (SurrealDB may also serve `SearchIndex` natively), their on-disk rows and migrations; the `ArchiveCodec` adapter (export format versions, JSON schema, compression) |
 | `post-cortex-memory` | capabilities + module | the memory capability services, their runtime state (session cache, workspace registry, write persister, pipelines), and `MemoryModule` (the module that plugs memory into the host) with its tools (`tools`: argument types and schemas, handlers, the operation table, response shapes, `select`, the failure classification and the shared wire parsers) |
-| `post-cortex-transport` (new, from daemon) | adapters in | MCP (rmcp) over the host's tools, the gRPC status of a memory failure; gRPC (tonic, `pcx.v1`, `pcx.views.v1`) and REST (axum) handlers: thin mappings onto capability methods; the browser layer (gRPC-Web, CORS with an origin allowlist) and browser transfer (HTTP upload into import, single-use export download) |
-| `post-cortex-daemon` | composition | the `pcx` binary: wires host + modules + transports, config, the daemon process; admin commands; `compose`, the public composition API: opening memory over the configured adapters, the models, the host, and the routes a memory instance serves (the daemon and every hosted tenant serve the same routes from it) |
+| `post-cortex-transport` (new, from daemon) | adapters in | MCP (rmcp) over the host's tools, the gRPC status of a memory failure; gRPC (tonic, `pcx.v1`, `pcx.views.v1`) and REST (axum) handlers: thin mappings onto capability methods; the browser layer (gRPC-Web, CORS with an origin allowlist) and browser transfer (the transfer jobs over HTTP: upload into a staged import, single-use download of a done export) |
+| `post-cortex-compose` | composition | wires host + modules + transports, config, the daemon process; `compose`, the public composition API: opening memory over the configured adapters, the models, the host, and the routes a memory instance serves (the daemon and every hosted tenant serve the same routes from it) |
+| `post-cortex-daemon` | binary | the `pcx` binary and its admin commands, and the process of each module, with the release version (ARCHITECTURE section 3) |
 | `post-cortex-cli` (new, from `src/bin/pcx`) | client | profiles, login, clients/setup, hooks, mirror, card/session/workspace commands; talks to a daemon or the cloud over the public APIs only, never opens storage itself |
 | `post-cortex-proto` | API | `pcx.v1` wire schema; `pcx.views.v1` (the typed views of the app); `pcx.blocks.v1` (a message's blocks, which both share with the module protocol); `pcx.module.v1` module protocol (the single source for module types in every language) |
 | `post-cortex` | facade | re-exports for library users |

@@ -32,28 +32,25 @@ impl Local {
     /// reached on loopback; an IPv6 host in brackets).
     #[must_use]
     pub fn url(&self) -> String {
-        let host = match self.host.as_str() {
-            "0.0.0.0" | "::" | "" => "127.0.0.1",
-            host => host,
-        };
-        if host.contains(':') {
-            format!("http://[{}]:{}", host, self.port)
-        } else {
-            format!("http://{}:{}", host, self.port)
-        }
+        self.on(self.port)
     }
 
     /// Its gRPC URL (as [`Local::url`], on its gRPC port).
     #[must_use]
     pub fn grpc_url(&self) -> String {
+        self.on(self.grpc_port)
+    }
+
+    /// Its URL on `port`, as [`Local::url`] names its host.
+    fn on(&self, port: u16) -> String {
         let host = match self.host.as_str() {
             "0.0.0.0" | "::" | "" => "127.0.0.1",
             host => host,
         };
         if host.contains(':') {
-            format!("http://[{}]:{}", host, self.grpc_port)
+            format!("http://[{host}]:{port}")
         } else {
-            format!("http://{}:{}", host, self.grpc_port)
+            format!("http://{host}:{port}")
         }
     }
 

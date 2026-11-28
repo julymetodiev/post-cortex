@@ -7,13 +7,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_module_api::context::ContextEngine;
 use pcx_module_api::grpc::GrpcChannel;
 use pcx_module_api::model::ModelMessage;
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleHost, ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleHost,
+    ModuleKind, Outcome, Scope, Slot,
 };
 
 use crate::adapters::HostMemory;
@@ -25,32 +24,17 @@ const MODULE_ID: &str = "context";
 /// The memory module, whose tools recall and keep summaries.
 const MEMORY: &str = "post-cortex.memory";
 
-/// The engine, once the module runs.
-#[derive(Default)]
-struct Running {
-    host: Mutex<Option<Arc<dyn ModuleHost>>>,
+/// What the started module works with.
+#[derive(Clone)]
+struct Started {
+    host: Arc<dyn ModuleHost>,
     /// The module's host channel, to memory's `pcx.v1`.
-    channel: Mutex<Option<GrpcChannel>>,
+    channel: GrpcChannel,
 }
 
-impl Running {
-    fn host(&self) -> Result<Arc<dyn ModuleHost>, ModuleError> {
-        self.host.lock().clone().ok_or_else(|| {
-            ModuleError::new(
-                ModuleErrorKind::FailedPrecondition,
-                "context has not started",
-            )
-        })
-    }
-
-    fn channel(&self) -> Result<GrpcChannel, ModuleError> {
-        self.channel.lock().clone().ok_or_else(|| {
-            ModuleError::new(
-                ModuleErrorKind::FailedPrecondition,
-                "context has not started",
-            )
-        })
-    }
+/// The engine, once the module runs.
+struct Running {
+    started: Slot<Started>,
 }
 
 #[async_trait]
@@ -61,7 +45,7 @@ impl ContextEngine for Running {
         session: &str,
         prompt: &str,
     ) -> Result<String, ModuleError> {
-        let memory = HostMemory::new(self.channel()?, scope);
+        let memory = HostMemory::new(self.started.get()?.channel, scope);
         Engine { memory: &memory }.recall(session, prompt).await
     }
 
@@ -72,9 +56,9 @@ impl ContextEngine for Running {
         model: &str,
         messages: &[ModelMessage],
     ) -> Result<String, ModuleError> {
-        let host = self.host()?;
-        let models = host.model().await?;
-        let memory = HostMemory::new(self.channel()?, scope);
+        let started = self.started.get()?;
+        let models = started.host.model().await?;
+        let memory = HostMemory::new(started.channel, scope);
         Engine { memory: &memory }
             .summarize(models.as_ref(), scope, session, model, messages)
             .await
@@ -92,27 +76,24 @@ impl ContextModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Recalls memory for a turn and compacts long transcripts.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::ContextEngine.into(),
                 capabilities: vec![Capability::WriteMemory.into()],
                 uses: vec![MEMORY.to_string()],
                 ..Manifest::default()
             },
-            running: Arc::default(),
+            running: Arc::new(Running {
+                started: Slot::new(MODULE_ID),
+            }),
         }
-    }
-}
-
-impl Default for ContextModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -123,8 +104,10 @@ impl Module for ContextModule {
     }
 
     async fn start(&self, ctx: HostContext) -> Result<(), ModuleError> {
-        *self.running.host.lock() = Some(ctx.host);
-        *self.running.channel.lock() = Some(ctx.channel);
+        self.running.started.put(Started {
+            host: ctx.host,
+            channel: ctx.channel,
+        });
         Ok(())
     }
 
@@ -132,15 +115,8 @@ impl Module for ContextModule {
         Ok(Outcome::default())
     }
 
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("context serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        *self.running.host.lock() = None;
+        self.running.started.clear();
         Ok(())
     }
 

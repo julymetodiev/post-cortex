@@ -76,9 +76,7 @@ impl Host {
     }
 
     fn request<T>(&self, message: T) -> Result<tonic::Request<T>, ModuleError> {
-        let mut request = tonic::Request::new(message);
-        self.own().to_metadata(request.metadata_mut())?;
-        Ok(request)
+        self.own().request(message)
     }
 }
 
@@ -269,18 +267,10 @@ impl Models for Host {
             .collect()
             .await
             .map_err(failed)?;
-        let answer = blocks
-            .into_iter()
-            .find_map(|b| match b {
-                Block::ToolUse { name, input, .. } if name == ANSWER_TOOL => Some(input),
-                _ => None,
-            })
-            .ok_or_else(|| {
-                ModuleError::new(
-                    ModuleErrorKind::InvalidArgument,
-                    "the model gave no answer through its tool",
-                )
-            })?;
+        let answer = blocks.into_iter().find_map(|b| match b {
+            Block::ToolUse { name, input, .. } if name == ANSWER_TOOL => Some(input),
+            _ => None,
+        });
         Ok(Answer {
             answer,
             tokens: usage.input + usage.output + usage.cache_read + usage.cache_write,

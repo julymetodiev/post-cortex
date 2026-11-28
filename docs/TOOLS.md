@@ -67,8 +67,14 @@ Generated from the operation table (`post-cortex-memory`, `tools::operations::OP
 | `freshness.symbol_dependency` | `freshness::register_symbol_dependencies` | - | RegisterSymbolDependency | - | `RegisterSymbolDependencyAck` |
 | `freshness.cascade` | `freshness::cascade_invalidate` | - | CascadeInvalidate | - | `CascadeInvalidateReport` |
 | `freshness.stale_entries` | `freshness::stale_entries` | - | GetStaleEntriesBySource | - | `GetStaleEntriesBySourceResponse` |
-| `export` | `transfer::plan_export` | - | Export | - | `ExportChunk` |
-| `import` | `transfer::import` | - | Import | - | `ImportResponse` |
+| `export` | `transfer::export_now` | - | Export | - | `ExportChunk` |
+| `export.start` | `transfer::start_export` | - | StartExport | - | `TransferJob` |
+| `export.read` | `transfer::read_export` | - | ReadExport | - | `ExportChunk` |
+| `import` | `transfer::import_now` | - | Import | - | `ImportResponse` |
+| `import.stage` | `transfer::stage_import` | - | StageImport | - | `StagedImport` |
+| `import.start` | `transfer::start_import` | - | StartImport | - | `TransferJob` |
+| `transfer.get` | `transfer::transfer` | - | GetTransfer | - | `TransferJob` |
+| `transfer.list` | `transfer::transfers` | - | ListTransfers | - | `ListTransfersResponse` |
 | `health` | `admin::health` | `admin` action=health | Health | `GET /health` | `HealthPayload` |
 | `vectorize.session` | `admin::vectorize_session` | `admin` action=vectorize_session | VectorizeSession | - | `Vectorized` |
 | `vectorize.stats` | `admin::vectorization_stats` | `admin` action=vectorize_stats | GetVectorizationStats | - | `VectorizationStats` |
@@ -157,7 +163,13 @@ What each operation does to memory, and the request fields that name its session
 | `freshness.cascade` | write | - | - |
 | `freshness.stale_entries` | read | - | - |
 | `export` | read | `session_ids` | `workspace_id` |
+| `export.start` | read | `session_ids` | `workspace_id` |
+| `export.read` | read | - | - |
 | `import` | write when `settings.commit`, else read (+records answer `updates_imported`) (+workspaces answer `workspaces_imported`) (+messages answer `messages_imported`) | - | - |
+| `import.stage` | read | - | - |
+| `import.start` | write (+records answer `result.updates`) (+workspaces answer `result.workspaces`) (+messages answer `result.messages`) | - | - |
+| `transfer.get` | read | - | - |
+| `transfer.list` | read | - | - |
 | `health` | read | - | - |
 | `vectorize.session` | write | `session_id` | - |
 | `vectorize.stats` | read | - | - |

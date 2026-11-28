@@ -21,11 +21,23 @@ use serde::de::DeserializeOwned;
 
 use crate::ports::Bot;
 
+/// The most characters the Bot API takes in a press's answer
+/// (`answerCallbackQuery`, `text`): a longer one is refused
+/// (`MESSAGE_TOO_LONG`) and the presser is told nothing.
+const CALLBACK_TEXT: usize = 200;
+
 /// The Bot API's `reply_markup` of one row of inline buttons: an array of
 /// rows, which a proto field cannot be, around the mirror buttons.
 #[derive(Serialize)]
 struct Keyboard<'a> {
     inline_keyboard: [&'a [Button]; 1],
+}
+
+/// The Bot API's `reply_markup` of a question: the reader's app opens a
+/// reply to it.
+#[derive(Serialize)]
+struct ForceReply {
+    force_reply: bool,
 }
 
 fn unavailable(what: impl std::fmt::Display) -> ModuleError {
@@ -53,6 +65,18 @@ impl HttpBot {
             http,
             base: format!("{}/bot{token}", api.trim_end_matches('/')),
         })
+    }
+
+    /// `text` sent to chat `chat` with `reply_markup` (empty: none): its id.
+    async fn sent(&self, chat: i64, text: &str, reply_markup: String) -> Result<i64, ModuleError> {
+        let input = SendMessage {
+            chat_id: chat,
+            text: text.to_string(),
+            reply_markup,
+        };
+        let answer: MessageAnswer = self.call("sendMessage", &input).await?;
+        ok(answer.ok, &answer.description, "sendMessage")?;
+        Ok(answer.result.map_or(0, |m| m.message_id))
     }
 
     /// Call `method` with `input`: its answer.
@@ -142,14 +166,13 @@ impl Bot for HttpBot {
     }
 
     async fn send(&self, chat: i64, text: &str, buttons: &[Button]) -> Result<i64, ModuleError> {
-        let input = SendMessage {
-            chat_id: chat,
-            text: text.to_string(),
-            reply_markup: markup(buttons)?,
-        };
-        let answer: MessageAnswer = self.call("sendMessage", &input).await?;
-        ok(answer.ok, &answer.description, "sendMessage")?;
-        Ok(answer.result.map_or(0, |m| m.message_id))
+        self.sent(chat, text, markup(buttons)?).await
+    }
+
+    async fn ask(&self, chat: i64, text: &str) -> Result<i64, ModuleError> {
+        let markup =
+            serde_json::to_string(&ForceReply { force_reply: true }).map_err(unavailable)?;
+        self.sent(chat, text, markup).await
     }
 
     async fn edit(
@@ -172,7 +195,7 @@ impl Bot for HttpBot {
     async fn answer(&self, query: &str, text: &str) -> Result<(), ModuleError> {
         let input = AnswerCallbackQuery {
             callback_query_id: query.to_string(),
-            text: text.to_string(),
+            text: text.chars().take(CALLBACK_TEXT).collect(),
         };
         let answer: Answer = self.call("answerCallbackQuery", &input).await?;
         ok(answer.ok, &answer.description, "answerCallbackQuery")

@@ -4,6 +4,7 @@
 //! Sessions: what is saved loads back the same, listings report the stored
 //! session, and a replace replaces.
 
+use crate::conformance::{Case, CaseError};
 use crate::storage::{SessionChanges, Stores};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -108,7 +109,7 @@ pub fn rich_session() -> StoredSession {
     StoredSession::new(session, vec![records[0].id])
 }
 
-fn assert_same_session(loaded: &StoredSession, saved: &StoredSession) {
+fn assert_same_session(loaded: &StoredSession, saved: &StoredSession) -> Case {
     let mut ids = (loaded.vectorized.clone(), saved.vectorized.clone());
     ids.0.sort();
     ids.1.sort();
@@ -120,28 +121,29 @@ fn assert_same_session(loaded: &StoredSession, saved: &StoredSession) {
         (s.id, &s.name, &s.description, s.created_at)
     );
     assert_eq!(
-        serde_json::to_value(&l.user_preferences).unwrap(),
-        serde_json::to_value(&s.user_preferences).unwrap()
+        serde_json::to_value(&l.user_preferences)?,
+        serde_json::to_value(&s.user_preferences)?
     );
     assert_eq!(loaded.last_updated(), saved.last_updated());
     let json = |u: &post_cortex_core::collections::SharedVec<std::sync::Arc<ContextUpdate>>| {
-        serde_json::to_value(u).unwrap()
+        serde_json::to_value(u)
     };
-    assert_eq!(json(loaded.records()), json(saved.records()));
+    assert_eq!(json(loaded.records())?, json(saved.records())?);
     assert_eq!(loaded.current_state(), saved.current_state());
     assert_eq!(
-        serde_json::to_value(loaded.code_references()).unwrap(),
-        serde_json::to_value(saved.code_references()).unwrap()
+        serde_json::to_value(loaded.code_references())?,
+        serde_json::to_value(saved.code_references())?
     );
     assert_eq!(
         graph_view(loaded.entity_graph()),
         graph_view(saved.entity_graph())
     );
+    Ok(())
 }
 
 /// Every field of a session, its structured context and its graph come
 /// back from a save.
-pub async fn round_trip_keeps_the_session(stores: &Stores) {
+pub async fn round_trip_keeps_the_session(stores: &Stores) -> Case {
     let stored = rich_session();
     let session = &stored.session;
     stores
@@ -150,10 +152,9 @@ pub async fn round_trip_keeps_the_session(stores: &Stores) {
             session,
             SessionChanges::everything(session, &stored.vectorized),
         )
-        .await
-        .unwrap();
-    let loaded = stores.sessions.load_session(session.id()).await.unwrap();
-    assert_same_session(&loaded, &stored);
+        .await?;
+    let loaded = stores.sessions.load_session(session.id()).await?;
+    assert_same_session(&loaded, &stored)?;
     assert_eq!(
         loaded
             .session
@@ -163,11 +164,12 @@ pub async fn round_trip_keeps_the_session(stores: &Stores) {
             .collect::<Vec<_>>(),
         session.records().iter().map(|u| u.id).collect::<Vec<_>>()
     );
+    Ok(())
 }
 
 /// A listing reports what the session says, its last update time included
 /// (not the time of the save).
-pub async fn summary_reports_the_stored_session(stores: &Stores) {
+pub async fn summary_reports_the_stored_session(stores: &Stores) -> Case {
     let stored = rich_session();
     let session = &stored.session;
     stores
@@ -176,25 +178,24 @@ pub async fn summary_reports_the_stored_session(stores: &Stores) {
             session,
             SessionChanges::everything(session, &stored.vectorized),
         )
-        .await
-        .unwrap();
+        .await?;
     let summary = stores
         .sessions
         .list_session_summaries()
-        .await
-        .unwrap()
+        .await?
         .into_iter()
         .find(|s| s.id == session.id())
-        .expect("listed");
+        .ok_or(CaseError::Missing("session summary"))?;
     assert_eq!(summary.name.as_deref(), Some("rich"));
     assert_eq!(summary.created_at, at(0));
     assert_eq!(summary.last_updated, at(500));
     assert_eq!(summary.update_count, 3);
+    Ok(())
 }
 
 /// Replacing a session leaves exactly the new one: records, graph,
 /// vectors and messages of the old one are gone; checkpoints stay.
-pub async fn replace_replaces_the_session(adapter: &crate::conformance::Adapter) {
+pub async fn replace_replaces_the_session(adapter: &crate::conformance::Adapter) -> Case {
     let stores: &Stores = adapter;
     let old = rich_session();
     let id = old.session.id();
@@ -204,8 +205,7 @@ pub async fn replace_replaces_the_session(adapter: &crate::conformance::Adapter)
             &old.session,
             SessionChanges::everything(&old.session, &old.vectorized),
         )
-        .await
-        .unwrap();
+        .await?;
     adapter
         .vectors
         .upsert_vectors(vec![(
@@ -219,8 +219,7 @@ pub async fn replace_replaces_the_session(adapter: &crate::conformance::Adapter)
                 metadata: Default::default(),
             },
         )])
-        .await
-        .unwrap();
+        .await?;
     stores
         .messages
         .append_messages(
@@ -238,47 +237,34 @@ pub async fn replace_replaces_the_session(adapter: &crate::conformance::Adapter)
                 blocks: Vec::new(),
             }],
         )
-        .await
-        .unwrap();
+        .await?;
     let checkpoint = crate::conformance::checkpoints::checkpoint(id);
-    stores
-        .checkpoints
-        .save_checkpoint(&checkpoint)
-        .await
-        .unwrap();
+    stores.checkpoints.save_checkpoint(&checkpoint).await?;
 
     let mut new = ActiveSession::new(id, Some("new".into()), None, at(0));
     new.apply_record(record(40, "only this", &["Only"]));
-    stores.sessions.replace_session(&new, &[]).await.unwrap();
+    stores.sessions.replace_session(&new, &[]).await?;
 
-    let loaded = stores.sessions.load_session(id).await.unwrap();
-    assert_same_session(&loaded, &StoredSession::new(new, Vec::new()));
+    let loaded = stores.sessions.load_session(id).await?;
+    assert_same_session(&loaded, &StoredSession::new(new, Vec::new()))?;
     assert_eq!(loaded.session.records().len(), 1);
     assert!(
         adapter
             .vectors
             .get_session_vectors(&id.to_string())
-            .await
-            .unwrap()
+            .await?
             .is_empty()
     );
-    assert!(
-        stores
-            .messages
-            .load_messages(id, 0..10)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(stores.messages.load_messages(id, 0..10).await?.is_empty());
     assert_eq!(
         stores
             .checkpoints
             .list_checkpoints(id)
-            .await
-            .unwrap()
+            .await?
             .iter()
             .map(|c| c.id)
             .collect::<Vec<_>>(),
         [checkpoint.id]
     );
+    Ok(())
 }

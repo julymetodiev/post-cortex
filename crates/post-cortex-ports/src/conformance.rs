@@ -12,10 +12,10 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::storage::{Stores, VectorStore};
+use crate::storage::{Backend, Stores, VectorStore};
 
 use post_cortex_core::core::context_update::{
     ContextUpdate, EntityRelationship, EntityType, RelationType, TypedEntity, UpdateContent,
@@ -35,6 +35,7 @@ pub mod message_stats;
 pub mod messages;
 pub mod rerank;
 pub mod sessions;
+pub mod transfers;
 pub mod vectors;
 pub mod workspaces;
 
@@ -78,7 +79,7 @@ macro_rules! conformance_cases {
                     #[tokio::test(flavor = "multi_thread")]
                     async fn $case() {
                         let (stores, _keep) = $open.await;
-                        $crate::conformance::$port::$case(&stores).await;
+                        $crate::conformance::$port::$case(&stores).await.unwrap();
                     }
                 )+
             }
@@ -98,21 +99,7 @@ pub struct Adapter {
 
 impl Adapter {
     /// Every port of `backend`.
-    pub fn of<B>(backend: Arc<B>) -> Self
-    where
-        B: crate::storage::SessionStore
-            + crate::storage::CheckpointStore
-            + crate::storage::WorkspaceStore
-            + VectorStore
-            + crate::storage::MessageStore
-            + crate::storage::CardStore
-            + crate::storage::DocumentStore
-            + crate::storage::DismissalStore
-            + crate::storage::FreshnessStore
-            + crate::storage::EventLog
-            + crate::storage::EventCursors
-            + 'static,
-    {
+    pub fn of<B: Backend + VectorStore>(backend: Arc<B>) -> Self {
         Self {
             stores: Stores::of(Arc::clone(&backend)),
             vectors: backend,
@@ -128,10 +115,38 @@ impl std::ops::Deref for Adapter {
     }
 }
 
+/// 2026-10-01 12:00 UTC, in seconds since the epoch.
+const BASE: i64 = 1_790_856_000;
+
 /// A fixed instant, whole seconds after 2026-10-01 12:00 UTC.
 pub fn at(seconds: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap() + chrono::Duration::seconds(seconds)
+    DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::seconds(BASE + seconds)
 }
+
+/// Why a case stopped before its checks: a port failed, or answered
+/// nothing where the case needs a value. A check that does not hold
+/// panics, as a test's assertion does.
+#[derive(Debug, thiserror::Error)]
+pub enum CaseError {
+    /// A port failed.
+    #[error(transparent)]
+    Port(#[from] crate::PortError),
+    /// A port answered nothing where the case needs a value.
+    #[error("{0}: none")]
+    Missing(&'static str),
+    /// A value the case builds or compares does not encode or decode.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// A name the case builds is not one of its kind.
+    #[error(transparent)]
+    Name(#[from] post_cortex_core::core::wire::UnknownVariant),
+    /// A local file the case writes for a port to read failed.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// What a case gives: `Ok` once its checks held.
+pub type Case = Result<(), CaseError>;
 
 /// A decision record at `at(seconds)` naming `entities`; the first two get
 /// a `DependsOn` edge.

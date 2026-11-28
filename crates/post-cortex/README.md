@@ -30,7 +30,7 @@ post-cortex = "0.4"
 ## Example
 
 ```rust,no_run
-use post_cortex::compose::{ModelConfig, Models, StorageConfig, open_memory};
+use post_cortex::compose::{ModelConfig, Models, StorageConfig, open_memory, open_transfers};
 use post_cortex::{PipelineConfig, SystemConfig};
 
 #[tokio::main]
@@ -40,7 +40,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let models = Models::new(&ModelConfig::default());
     let memory =
-        open_memory(&storage, &models, SystemConfig::default(), PipelineConfig::default()).await?;
+        open_memory(
+            &storage,
+            &models,
+            None,
+            open_transfers("./pcx-data".as_ref())?,
+            SystemConfig::default(),
+            PipelineConfig::default(),
+        )
+        .await?;
     let session = memory.sessions.create(None, None).await?;
     println!("created session {session}");
     Ok(())

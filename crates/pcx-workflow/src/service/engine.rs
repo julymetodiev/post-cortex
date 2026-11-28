@@ -16,6 +16,7 @@ mod driver;
 mod dry;
 mod ends;
 mod fire;
+mod listing;
 mod place;
 mod preview;
 mod settle;
@@ -53,9 +54,6 @@ const WALL: TimeDelta = TimeDelta::hours(24);
 
 /// Runs of one workflow failed in a row that make it `failing`.
 const FAILING: usize = 3;
-
-/// Runs a listing gives when it names no limit.
-const RUNS: usize = 50;
 
 /// The longest the driver sleeps without looking again.
 const IDLE: Duration = Duration::from_secs(60);
@@ -268,7 +266,7 @@ impl Engine {
     fn scope(&self, workflow: &str, depth: u32, cancel: CancellationToken) -> Scope {
         let wire = post_cortex_proto::module::Scope {
             workspace_id: self.settings.workspace.clone(),
-            author: format!("workflow:{workflow}"),
+            author: pcx_module_api::name::workflow_author(workflow),
             call_depth: depth,
             ..Default::default()
         };
@@ -437,23 +435,6 @@ impl Engine {
             }
         }
     }
-
-    /// The runs of workflow `workflow`, the most recently changed first, at
-    /// most `limit` (0: 50).
-    ///
-    /// # Errors
-    /// Memory failed.
-    pub async fn runs(&self, workflow: &str, limit: u32) -> Result<Vec<Kept<Run>>, ModuleError> {
-        // A u32 fits a usize here.
-        let limit = if limit == 0 { RUNS } else { limit as usize };
-        self.ports.runs.of(workflow, limit).await
-    }
-
-    /// The runs, for what lists them with their workflows.
-    #[must_use]
-    pub fn runs_port(&self) -> &dyn Runs {
-        self.ports.runs.as_ref()
-    }
 }
 
 /// The trigger block of `workflow` that `start` starts.
@@ -479,6 +460,8 @@ mod approval_tests;
 mod data_tests;
 #[cfg(test)]
 mod grant_tests;
+#[cfg(test)]
+mod listing_tests;
 #[cfg(test)]
 mod space_tests;
 #[cfg(test)]

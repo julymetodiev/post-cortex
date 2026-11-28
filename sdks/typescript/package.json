@@ -10,7 +10,13 @@
     "url": "git+https://github.com/julymetodiev/post-cortex.git",
     "directory": "sdks/typescript"
   },
-  "keywords": ["post-cortex", "memory", "mcp", "agents", "grpc"],
+  "keywords": [
+    "post-cortex",
+    "memory",
+    "mcp",
+    "agents",
+    "grpc"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -20,8 +26,13 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md"],
-  "engines": { "node": ">=20" },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts",
@@ -32,8 +43,8 @@
     "@grpc/grpc-js": "^1.14.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "ts-proto": "2.23.2",
+    "@types/node": "^26.6.11",
+    "ts-proto": "2.23.9",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

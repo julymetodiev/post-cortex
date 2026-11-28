@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use pcx_expr::constraints::Pattern;
 use post_cortex_proto::module::WorkflowTemplate;
-use post_cortex_proto::workflow::Workflow;
-use prost::Name;
+use post_cortex_proto::workflow::{TemplateOrigin, Workflow};
+use prost::{Message, Name};
 use prost_reflect::{DescriptorPool, DynamicMessage};
 use serde_json::Value as Json;
 
@@ -28,12 +28,14 @@ fn is_parameter(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// The values of `template`'s parameters: `given`'s, or their defaults.
+/// The values of `template`'s parameters: `given`'s, or their defaults (an
+/// optional one without a default: empty).
 ///
 /// # Errors
 /// A parameter the template declares badly (`template.parameters.<name>`);
-/// a value given for no parameter, none for one without a default, or one
-/// that does not match its pattern (`values.<name>`).
+/// a value given for no parameter, none for one without a default that is
+/// not optional, or one that does not match its pattern (an optional one's
+/// empty value need not: `values.<name>`).
 fn values(
     template: &WorkflowTemplate,
     given: &HashMap<String, String>,
@@ -65,12 +67,14 @@ fn values(
         let field = format!("values.{}", parameter.name);
         let value = match given.get(&parameter.name) {
             Some(value) => value.clone(),
-            None if parameter.default.is_empty() => {
+            None if !parameter.default.is_empty() => parameter.default.clone(),
+            None if parameter.optional => String::new(),
+            None => {
                 return Err(Refusal::workflow(field, "must be given: it has no default"));
             }
-            None => parameter.default.clone(),
         };
-        if !pattern.matches(&value) {
+        let empty_allowed = parameter.optional && value.is_empty();
+        if !empty_allowed && !pattern.matches(&value) {
             return Err(Refusal::workflow(
                 field,
                 format!("\"{value}\" does not match {}", parameter.pattern),
@@ -133,13 +137,49 @@ fn put_all(json: Json, values: &BTreeMap<String, String>) -> Result<Json, Refusa
     })
 }
 
-/// The workflow `template` makes with `given` values, named as the
-/// template. It is not checked here: it is written as any workflow is.
+/// The SHA-256 (lowercase hex) of `template` as its module ships it: the
+/// origin of a workflow installed from it names it, and another one is a
+/// newer template.
+#[must_use]
+pub fn sha256(template: &WorkflowTemplate) -> String {
+    pcx_module_api::digest::sha256(&template.encode_to_vec())
+}
+
+/// Whether the workflow installed with `origin` was made from another text
+/// of `template` than the one its module ships now.
+#[must_use]
+pub fn outdated(origin: &TemplateOrigin, template: &WorkflowTemplate) -> bool {
+    origin.sha256 != sha256(template)
+}
+
+/// The values an update of the workflow installed with `origin` takes from
+/// `template`: `given`'s, else the installed one's for a parameter the
+/// template still declares (a parameter left out then takes its default).
+#[must_use]
+pub fn updating(
+    origin: &TemplateOrigin,
+    template: &WorkflowTemplate,
+    given: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    let mut values: HashMap<String, String> = origin
+        .values
+        .iter()
+        .filter(|(name, _)| template.parameters.iter().any(|p| &p.name == *name))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    values.extend(given.iter().map(|(k, v)| (k.clone(), v.clone())));
+    values
+}
+
+/// The workflow `template` of `module` makes with `given` values, named as
+/// the template, its origin naming them. It is not checked here: it is
+/// written as any workflow is.
 ///
 /// # Errors
 /// [`values`]'s; a `${}` [`put`] refuses; a workflow that is not the JSON
 /// of `pcx.workflow.v1.Workflow` (`template.workflow`).
 pub fn installed(
+    module: &str,
     template: &WorkflowTemplate,
     given: &HashMap<String, String>,
 ) -> Result<Workflow, Refusal> {
@@ -163,6 +203,12 @@ pub fn installed(
         .transcode_to()
         .map_err(|e| refused(format!("is no workflow: {e}")))?;
     workflow.name.clone_from(&template.name);
+    workflow.origin = Some(TemplateOrigin {
+        module: module.to_string(),
+        template: template.name.clone(),
+        values: values.into_iter().collect(),
+        sha256: sha256(template),
+    });
     Ok(workflow)
 }
 

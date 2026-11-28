@@ -26,9 +26,11 @@ use crate::Loaded;
 /// Events read of one name at a time.
 const BATCH: usize = 64;
 
-/// How long a follower waits for a new event before it reads again (a
-/// publish wakes it sooner).
-const POLL: Duration = Duration::from_secs(5);
+/// How long a follower waits for a new event before it reads again: a
+/// publish wakes it at once, and an organisation's publishes are in the
+/// process that serves it (docs/host.md, the bus; prod 2026-11-26: every 5 s
+/// was most of an idle cloud's queries).
+const POLL: Duration = Duration::from_secs(60);
 
 /// Replies of a feed sent before the feed waits.
 const QUEUE: usize = 64;

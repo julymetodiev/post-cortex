@@ -58,20 +58,7 @@ pub enum Visibility {
 /// # Errors
 /// `InvalidArgument` for a value that is unset or unknown.
 pub fn agent_may_call(visibility: &[i32], tool: &str) -> Result<bool, ModuleError> {
-    let mut model = visibility.is_empty();
-    for named in visibility {
-        match wire::ToolVisibility::try_from(*named) {
-            Ok(wire::ToolVisibility::Model) => model = true,
-            Ok(wire::ToolVisibility::App) => {}
-            Ok(wire::ToolVisibility::Unspecified) | Err(_) => {
-                return Err(ModuleError::new(
-                    ModuleErrorKind::InvalidArgument,
-                    format!("tool {tool}: visibility {named} is unknown"),
-                ));
-            }
-        }
-    }
-    Ok(model)
+    Visibility::from_wire(visibility, tool).map(Visibility::model)
 }
 
 impl Visibility {
@@ -177,16 +164,11 @@ impl ToolOutput {
 impl From<ToolSpec> for wire::ToolSpec {
     /// Both is no visibility, as MCP Apps reads it.
     fn from(spec: ToolSpec) -> Self {
-        let visibility = match spec.visibility {
-            Visibility::Both => Vec::new(),
-            Visibility::Model => vec![wire::ToolVisibility::Model.into()],
-            Visibility::App => vec![wire::ToolVisibility::App.into()],
-        };
         Self {
             name: spec.name,
             description: spec.description,
             input_schema: Some(json::object_to_wire(spec.input_schema)),
-            visibility,
+            visibility: spec.visibility.to_wire(),
             effect: spec.effect.into(),
         }
     }

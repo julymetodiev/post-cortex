@@ -24,7 +24,6 @@ use post_cortex_proto::pb::{ContextContent, EntityInfo, RelationInfo, UpdateCont
 use post_cortex_proto::tools_git::git_client::GitClient;
 use post_cortex_proto::tools_git::{BranchCommitsRequest, Repo};
 use prost::Message;
-use tonic::Request;
 use tracing::{debug, warn};
 
 use crate::module::Running;
@@ -49,13 +48,6 @@ impl<'a> HostPorts<'a> {
             scope: scope.working_in(workspace),
             workspace,
         }
-    }
-
-    /// `message` as a request in the call's scope.
-    fn request<T>(&self, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        self.scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
     }
 }
 
@@ -102,7 +94,7 @@ impl Records for HostPorts<'_> {
             ..UpdateContextRequest::default()
         };
         PostCortexClient::new(self.channel.clone())
-            .update_context(self.request(record)?)
+            .update_context(self.scope.request(record)?)
             .await?;
         Ok(())
     }
@@ -112,7 +104,7 @@ impl Records for HostPorts<'_> {
 impl Commits for HostPorts<'_> {
     async fn branch_commits(&self, repo: &str, branch: &str) -> Result<Vec<String>, ModuleError> {
         let listed = GitClient::new(self.channel.clone())
-            .branch_commits(self.request(BranchCommitsRequest {
+            .branch_commits(self.scope.request(BranchCommitsRequest {
                 at: Some(Repo {
                     repo: repo.to_string(),
                     root: String::new(),
@@ -189,6 +181,7 @@ fn on_the_bus(event: BoardEvent) -> (&'static str, Any) {
             decision,
             task,
             approved_by,
+            amended,
         } => (
             DECISION_APPROVED,
             any(
@@ -197,6 +190,7 @@ fn on_the_bus(event: BoardEvent) -> (&'static str, Any) {
                     decision,
                     task,
                     approved_by,
+                    amended,
                 }
                 .encode_to_vec(),
             ),
@@ -205,6 +199,7 @@ fn on_the_bus(event: BoardEvent) -> (&'static str, Any) {
             decision,
             task,
             declined_by,
+            note,
         } => (
             DECISION_DECLINED,
             any(
@@ -213,6 +208,7 @@ fn on_the_bus(event: BoardEvent) -> (&'static str, Any) {
                     decision,
                     task,
                     declined_by,
+                    note,
                 }
                 .encode_to_vec(),
             ),

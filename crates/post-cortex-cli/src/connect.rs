@@ -9,14 +9,14 @@
 use pcx_tunnel::pairing::{self, Approval, Paired};
 use post_cortex_proto::tunnel::{Offer, StartPairingRequest, Workspace};
 
-use crate::cli::VERSION;
 use crate::daemon_client::DaemonClient;
 use crate::local::Local;
 use crate::profiles::CLOUD_URL;
 
 /// Pair the daemon with an organisation of `cloud` (default: the hosted
 /// cloud) under `name` (default: the machine's), offering a runner too
-/// with `runner`, or leave it with `off`.
+/// with `runner`, or leave it with `off`; the pairing names the daemon's
+/// release, `version`.
 ///
 /// # Errors
 /// The daemon is not running, it is paired already, the cloud cannot be
@@ -27,6 +27,7 @@ pub async fn run(
     runner: bool,
     off: bool,
     local: &Local,
+    version: &str,
 ) -> Result<(), String> {
     let dir = &local.config_dir;
     let kept = Paired::load(dir).map_err(|e| e.to_string())?;
@@ -53,7 +54,7 @@ pub async fn run(
     let request = StartPairingRequest {
         name: name.unwrap_or_else(|| machine.clone()),
         machine,
-        version: VERSION.to_owned(),
+        version: version.to_owned(),
         workspaces,
         offers: if runner {
             vec![Offer::Space as i32, Offer::Runner as i32]

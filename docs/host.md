@@ -13,7 +13,7 @@ pub trait Module: Send + Sync {
     async fn start(&self, ctx: HostContext) -> Result<(), ModuleError>;
     fn tools(&self) -> Vec<ToolSpec>;                                   // JSON Schema in, JSON out
     async fn call(&self, scope: &Scope, tool: &str, input: Value) -> Result<Value, ModuleError>;
-    async fn on_event(&self, scope: &Scope, event: &Event) -> Result<Outcome, ModuleError>;
+    async fn on_event(&self, scope: &Scope, event: &Event) -> Result<Outcome, ModuleError>; // default: nothing
     fn services(&self) -> Services;                                     // typed gRPC/REST of first-party modules
     async fn stop(&self) -> Result<(), ModuleError>;
 }
@@ -63,6 +63,11 @@ pub trait Module: Send + Sync {
   gone (its parent changed); a stop signal sent to every process of a jail or a group
   (SIGTERM, SIGINT, SIGHUP: a Nomad stop, a terminal) leaves the stopping to the host, which
   stops its modules in order.
+- **A module's running state** (owner 2026-11-21, one type instead of a copy in each module):
+  what a Rust module works with once it starts is held in `pcx_module_api::Slot`, shared by the
+  module and its services. A call before the start, or after the stop, is refused `Unavailable`
+  (`<module id> has not started`); a second start stops the state before it, and the module's
+  stop stops its state (`pcx_module_api::Stop`: its tasks end with its token).
 - **Module protocol**: `pcx.module.v1` in `post-cortex-proto` is the one source. Rust types are
   generated from it (prost) and wrapped by `pcx-module-api`; a module in another language is
   written only through the bindings to the Rust core (PyO3, napi-rs; owner 2026-10-31,
@@ -139,7 +144,9 @@ pub trait Module: Send + Sync {
     whole, so it gets every workspace's. `ModuleHost::bus` (`pcx_module_api::bus::Bus`; a
     process module: `pcx.module.v1.Bus` on its callback socket) answers `follow`, a feed of the
     events after its cursor of each name, in the order they were appended, then each new one
-    (a publish wakes it, else it reads again every 5 s), and `ack` (a name and a position:
+    (a publish wakes it, else it reads again every 60 s: an organisation is served by one
+    process, so its publishes wake its feeds; prod 2026-11-26: a read every 5 s of each name of
+    each follower of each tenant was 80% of an idle cloud's queries), and `ack` (a name and a position:
     every event of the name up to it is handled); the cursor is kept per follower and name, so
     a new feed (a restart) starts where it acknowledged: at least once, and a follower
     deduplicates by the event's id.
@@ -202,6 +209,13 @@ pub trait Module: Send + Sync {
        a text's form only (an id of digits, a name without a comma, an `https://` address);
        what only the outside world knows a module reports once it runs (a module's
        problem, below).
+     - *A person setting* (owner 2026-11-20: Telegram's People took `JM`, the cloud saved
+       it, and only the module's start refused it, so approvals went nowhere): a string
+       setting with `person` (`pcx.module.v1.Setting`) names one of the persons the
+       configuration's `PersonGrant` field names (`JM is not one of the persons it acts for
+       (julius)`, or `it acts for no one yet`), refused by the one check when it is saved and
+       before `start`; the form offers those persons. A manifest with a person setting on
+       what is no string, or in a message without a `PersonGrant` field, is refused.
      - *A module's problem* (owner 2026-11-14): what a module finds after it started
        that stops it from doing its work (its bot lacks a right in its server, its
        settings name a tag that is not there) it reports to its host, for a person and

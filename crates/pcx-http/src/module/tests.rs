@@ -13,7 +13,7 @@ use super::*;
 
 #[test]
 fn the_host_reads_its_settings_and_keeps_each_connections_secret() {
-    let module = HttpModule::new(true);
+    let module = HttpModule::new("0.0.0", true);
     let form = ConfigType::of(module.manifest()).unwrap().unwrap();
     let config = form
         .from_json(&json!({

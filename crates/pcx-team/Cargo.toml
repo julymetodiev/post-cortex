@@ -1,6 +1,6 @@
 [package]
 name = "pcx-team"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "team", "agents", "autonomy"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-team"
 
-[[bin]]
-name = "pcx-team"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true
@@ -33,7 +30,6 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 pcx-host.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
 
 [lints]

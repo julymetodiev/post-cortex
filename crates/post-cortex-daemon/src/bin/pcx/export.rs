@@ -8,11 +8,11 @@ use std::path::Path;
 
 use crate::admin::{offline_memory, open_offline};
 use crate::remote;
+use post_cortex_compose::compose::{Access, OpenedStorage};
+use post_cortex_compose::daemon::DaemonConfig;
 use post_cortex_core::archive::{
     ArchiveHeader, ArchiveSize, CompressionType, ExportOptions, ExportScope,
 };
-use post_cortex_daemon::compose::{Access, OpenedStorage};
-use post_cortex_daemon::daemon::DaemonConfig;
 use uuid::Uuid;
 
 /// Export what the flags name (a workspace, sessions, or everything) from
@@ -61,7 +61,7 @@ async fn write_archive(
 ) -> Result<(ArchiveHeader, ArchiveSize), String> {
     let plan = memory
         .transfer
-        .plan_export(scope, options.clone())
+        .plan_export(scope, options.clone(), pcx_release::VERSION)
         .await
         .map_err(|e| format!("Export failed: {e:#}"))?;
     let header = plan.header.clone();
@@ -71,7 +71,7 @@ async fn write_archive(
     let file = std::fs::File::create(&partial)
         .map_err(|e| format!("Cannot create {}: {e}", partial.display()))?;
     let written = plan
-        .write(Box::new(io::BufWriter::new(file)))
+        .write(Box::new(io::BufWriter::new(file)), &|_| {})
         .await
         .map_err(|e| format!("Export failed: {e:#}"));
     let size = match written {
@@ -258,7 +258,8 @@ async fn export_through(
     Ok(())
 }
 
-#[cfg(all(test, feature = "surrealdb-storage"))]
+#[cfg(test)]
+#[cfg(feature = "surrealdb-storage")]
 mod tests {
     use super::*;
     use post_cortex_core::session::active_session::ActiveSession;
@@ -322,7 +323,7 @@ mod tests {
         let path = dir.path().join("export.json");
         let (header, size) = export_scope(
             &daemon,
-            OpenedStorage::surrealdb(storage.clone()),
+            OpenedStorage::of(storage.clone()),
             &options,
             Some(workspace.to_string()),
             None,

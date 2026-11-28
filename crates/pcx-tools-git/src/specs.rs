@@ -3,34 +3,43 @@
 
 //! The RPCs of `tools-git` as tools (W23), for agents and people alike.
 
-use post_cortex_proto::module::{Effect, Rpc};
+use pcx_module_api::{Effect, Visibility};
+use post_cortex_proto::module::Rpc;
 
 /// The module's service.
 pub const SERVICE: &str = "pcx.tools.git.v1.Git";
 
 /// Each RPC of the service and its tool name.
-const RPCS: [(&str, &str, Effect); 10] = [
-    ("Status", "git_status", Effect::Read),
-    ("Diff", "git_diff", Effect::Read),
-    ("Log", "git_log", Effect::Read),
-    ("Branches", "git_branches", Effect::Read),
-    ("CreateBranch", "git_branch", Effect::Write),
-    ("Switch", "git_switch", Effect::Write),
-    ("Commit", "git_commit", Effect::Write),
-    ("BranchCommits", "git_branch_commits", Effect::Read),
-    ("AddWorktree", "git_worktree_add", Effect::Write),
+const RPCS: [(&str, &str, Visibility, Effect); 10] = [
+    ("Status", "git_status", Visibility::Both, Effect::Read),
+    ("Diff", "git_diff", Visibility::Both, Effect::Read),
+    ("Log", "git_log", Visibility::Both, Effect::Read),
+    ("Branches", "git_branches", Visibility::Both, Effect::Read),
+    (
+        "CreateBranch",
+        "git_branch",
+        Visibility::Both,
+        Effect::Write,
+    ),
+    ("Switch", "git_switch", Visibility::Both, Effect::Write),
+    ("Commit", "git_commit", Visibility::Both, Effect::Write),
+    (
+        "BranchCommits",
+        "git_branch_commits",
+        Visibility::Both,
+        Effect::Read,
+    ),
+    (
+        "AddWorktree",
+        "git_worktree_add",
+        Visibility::Both,
+        Effect::Write,
+    ),
     // It changes a remote outside pcx.
-    ("Push", "git_push", Effect::External),
+    ("Push", "git_push", Visibility::Both, Effect::External),
 ];
 
 /// Every RPC of the module, as its manifest names it.
 pub fn rpcs() -> Vec<Rpc> {
-    RPCS.iter()
-        .map(|(method, tool, effect)| Rpc {
-            method: format!("/{SERVICE}/{method}"),
-            tool: (*tool).to_string(),
-            visibility: Vec::new(),
-            effect: (*effect).into(),
-        })
-        .collect()
+    pcx_module_api::rpcs(SERVICE, &RPCS)
 }

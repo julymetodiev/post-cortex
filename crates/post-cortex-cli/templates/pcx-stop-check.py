@@ -79,6 +79,89 @@ READS = {
 GIT_READS = {"status", "log", "show", "diff", "grep", "ls-files", "rev-parse", "blame", "describe", "shortlog"}
 SED_WRITES = re.compile(r"^(-[a-zA-Z]*i|--in-place)")
 FIND_WRITES = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+# Programs that only run the command after their options: what they run
+# decides (`sudo docker ps`, `timeout 60 tail f`). Their options that take a
+# value, so the value is not read as the command.
+RUNNERS = {"sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"}, "timeout": {"-s", "-k", "--signal", "--kill-after"}}
+# ssh's options that take a value; what follows the host is the remote
+# command, judged as a command line of its own (a session with none does more).
+SSH_VALUES = set("BbcDEeFIiJLlmOoPpQRSWw")
+# What docker does that only reads; `docker exec` is judged by what it runs.
+DOCKER_READS = {"ps", "logs", "inspect", "images", "top", "version", "info", "port", "diff", "history"}
+DOCKER_EXEC_VALUES = {"-e", "--env", "--env-file", "-u", "--user", "-w", "--workdir"}
+# What kubectl does that only reads, and its options that take a value.
+KUBECTL_READS = {"get", "describe", "logs", "top", "version", "explain", "api-resources", "api-versions", "cluster-info"}
+KUBECTL_VALUES = {"--context", "-n", "--namespace", "--kubeconfig", "-l", "--selector", "-o", "--output", "--cluster", "--user", "-c", "--container", "--since", "--tail"}
+# curl reads when it sends no file, saves nothing and its body, if any, is a
+# query that only reads (ClickHouse over HTTP: SELECT, DESCRIBE, SHOW, ...).
+CURL_WRITES = {"-o", "--output", "-O", "--remote-name", "-T", "--upload-file", "-K", "--config"}
+CURL_BODY = {"-d", "--data", "--data-binary", "--data-raw", "--data-urlencode"}
+SQL_READS = re.compile(r"^\s*(SELECT|WITH|DESCRIBE|DESC|SHOW|EXPLAIN|EXISTS)\b", re.IGNORECASE)
+SQL_WRITES = re.compile(r"\b(INSERT|ALTER|DROP|CREATE|TRUNCATE|DELETE|UPDATE|OPTIMIZE|RENAME|ATTACH|DETACH|GRANT|REVOKE|KILL|SYSTEM)\b", re.IGNORECASE)
+# What the AWS CLI does that only reads.
+AWS_READS = re.compile(r"^(ls|list-.*|head-.*|describe-.*)$")
+
+# A project's own commands that only read, one per line of this file in the
+# project, as the words each starts with (`#` starts a comment), such as
+# `om ingest status`: a command whose words begin with a line's words reads.
+PROJECT_READS = os.path.join(".claude", "pcx-reads.txt")
+project_reads = []
+
+
+def load_project_reads(project):
+    """The word prefixes of the project's PROJECT_READS; none without it."""
+    try:
+        with open(os.path.join(project, PROJECT_READS), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    prefixes = []
+    for line in lines:
+        try:
+            words = shlex.split(line, comments=True)
+        except ValueError:
+            continue  # an unclosed quote: the line names nothing
+        if words:
+            prefixes.append(words)
+    return prefixes
+
+
+def after_options(args, takes_value):
+    """`args` past the options before the command, each value of an option in
+    `takes_value` skipped with it; `--` ends the options."""
+    while args and args[0].startswith("-"):
+        option, args = args[0], args[1:]
+        if option == "--":
+            break
+        if option in takes_value and args:
+            args = args[1:]
+    return args
+
+
+def ssh_reads(args):
+    """Whether `ssh [options] host command` runs a remote command that only reads."""
+    while args and args[0].startswith("-"):
+        option, args = args[0], args[1:]
+        if len(option) == 2 and option[1] in SSH_VALUES and args:
+            args = args[1:]
+    return len(args) > 1 and reads_only(" ".join(args[1:]))
+
+
+def docker_reads(args):
+    if args[:1] == ["exec"]:
+        rest = after_options(args[1:], DOCKER_EXEC_VALUES)
+        return len(rest) > 1 and program_reads(rest[1:])
+    return bool(args) and (args[0] in DOCKER_READS or (args[0] == "stats" and "--no-stream" in args))
+
+
+def curl_reads(args):
+    if any(a in CURL_WRITES or a.startswith("--output=") for a in args):
+        return False
+    methods = [args[i + 1].upper() for i, a in enumerate(args[:-1]) if a in ("-X", "--request")]
+    if any(m not in ("GET", "HEAD", "POST") for m in methods):
+        return False
+    bodies = [args[i + 1] for i, a in enumerate(args[:-1]) if a in CURL_BODY]
+    return all(SQL_READS.match(b) and not SQL_WRITES.search(b) for b in bodies)
 # What separates the commands of a line.
 SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", ";;", "|&"}
 # Shell words that lead a command (`until grep ...; do sleep 5; done`) and
@@ -110,16 +193,36 @@ def program_reads(words):
     if words[0] == "for":
         return True  # `for x in a b`: only binds; its body is the command after `do`
     program, args = os.path.basename(words[0]), words[1:]
+    if any([program] + args[: len(p) - 1] == p for p in project_reads):
+        return True
     if program == "git":
         while args[:1] in (["-C"], ["-c"]) and len(args) > 1:
             args = args[2:]
         while args and args[0].startswith("--no-"):
             args = args[1:]
         return bool(args) and (args[0] in GIT_READS or args[:2] == ["worktree", "list"])
+    if program == "set":
+        # Only the shell's own options (`set -a`, `set -euo pipefail`): no file, no command.
+        return all(w.startswith(("-", "+")) or (i and args[i - 1][:1] in "-+" and args[i - 1].endswith("o")) for i, w in enumerate(args))
     if program == "sed":
         return not any(SED_WRITES.match(a) for a in args)
     if program == "find":
         return not FIND_WRITES.intersection(args)
+    if program in RUNNERS:
+        rest = after_options(args, RUNNERS[program])
+        return program_reads(rest[1:] if program == "timeout" else rest)  # timeout's first word is the duration
+    if program == "ssh":
+        return ssh_reads(args)
+    if program == "docker":
+        return docker_reads(args)
+    if program == "kubectl":
+        rest = after_options(args, KUBECTL_VALUES)
+        return bool(rest) and (rest[0] in KUBECTL_READS or rest[:2] in (["config", "view"], ["config", "get-contexts"], ["rollout", "status"]))
+    if program == "curl":
+        return curl_reads(args)
+    if program == "aws":
+        rest = after_options(args, {"--endpoint-url", "--region", "--profile", "--output"})
+        return len(rest) > 1 and rest[0] in ("s3", "s3api") and bool(AWS_READS.match(rest[1]))
     return program in READS
 
 
@@ -532,6 +635,7 @@ def main():
     if not transcript or not os.path.exists(transcript):
         return
     project = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
+    project_reads.extend(load_project_reads(project))
     answer = (remind if reminding else stop)(data, args, project)
     if answer is not None:
         print(json.dumps(answer))

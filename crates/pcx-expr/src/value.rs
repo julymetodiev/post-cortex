@@ -19,7 +19,7 @@ use serde_json::Value as Json;
 
 use crate::types::Type;
 
-pub use shared::{Entries, List};
+pub use shared::{Entries, List, item};
 
 /// A value.
 #[derive(Debug, Clone, PartialEq)]

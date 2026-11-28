@@ -9,12 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_documents::SharedDocuments;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
+    ModuleKind, Scope,
 };
 use post_cortex_proto::mail::MailConfig;
 use post_cortex_proto::mail::mail_server::MailServer;
@@ -106,19 +105,13 @@ impl Running {
 
 /// The running module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Arc<Running>>>>;
+pub type Shared = pcx_module_api::Slot<Arc<Running>>;
 
-/// The running module of `shared`.
-///
-/// # Errors
-/// `Unavailable` before it starts.
-pub fn running(shared: &Shared) -> Result<Arc<Running>, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::Unavailable,
-            "the mail module has not started",
-        )
-    })
+impl pcx_module_api::Stop for Running {
+    /// End what it started: its tasks end with its token.
+    fn stop(&self) {
+        self.stop.cancel();
+    }
 }
 
 /// The `mail` module.
@@ -132,13 +125,14 @@ impl MailModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Mail with the organisation’s own credentials (SMTP, Resend or Postmark), each send kept in a log.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::WriteMemory.into(), Capability::Network.into()],
@@ -150,14 +144,8 @@ impl MailModule {
                 rpcs: specs::rpcs(),
                 ..Manifest::default()
             },
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for MailModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -184,37 +172,22 @@ impl Module for MailModule {
             stop: CancellationToken::new(),
         });
         running.prune_daily();
-        if let Some(old) = self.running.lock().replace(running) {
-            old.stop.cancel();
-        }
+        self.running.start(running);
         Ok(())
     }
 
     /// Its `pcx.mail.v1.Mail` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(MailServer::new(
             handlers,
         ))))
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("the mail module serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(running) = self.running.lock().take() {
-            running.stop.cancel();
-        }
+        self.running.stop();
         Ok(())
     }
 }

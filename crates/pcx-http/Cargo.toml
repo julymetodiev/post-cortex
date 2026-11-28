@@ -1,6 +1,6 @@
 [package]
 name = "pcx-http"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "http", "api", "workflow"]
 categories = ["web-programming::http-client"]
 documentation = "https://docs.rs/pcx-http"
 
-[[bin]]
-name = "pcx-http"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true

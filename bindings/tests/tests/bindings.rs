@@ -11,6 +11,7 @@
 //! The runtimes and the built bindings come from `scripts/test-bindings.sh`,
 //! which names them in `PCX_BINDINGS_PYTHON`, `PCX_BINDINGS_DENO` and
 //! `PCX_BINDINGS_NODE`; without it the tests are ignored.
+#![cfg(test)]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -94,12 +95,8 @@ impl Language {
 }
 
 fn sha256_hex(path: &Path) -> String {
-    use sha2::Digest;
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    sha2::Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    pcx_module_api::digest::sha256(&bytes)
 }
 
 /// A call's scope, of the person `tester`.

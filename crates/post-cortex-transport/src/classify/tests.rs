@@ -438,18 +438,19 @@ fn every_operation_of_every_transport_classifies() {
 #[test]
 fn browser_transfer_is_the_rpc_it_maps_to() {
     let w = id();
+    let staged = id();
     let c = browser(
         "POST",
-        "/v1/import",
-        Some(&format!("commit=true&workspace_id={w}")),
+        &format!("/v1/import/{staged}"),
+        Some(&format!("skip_existing=true&workspace_id={w}")),
         b"",
     )
     .unwrap();
-    assert_eq!(c.operation.name, "import");
-    assert!(!c.preview);
-    assert_eq!(c.counts.len(), 3);
-    let preview = browser("POST", "/v1/import", None, b"archive bytes are not read").unwrap();
-    assert!(preview.preview && preview.counts.is_empty());
+    assert_eq!(c.operation.name, "import.start");
+    assert!(c.changes());
+    let stage = browser("POST", "/v1/import", None, b"archive bytes are not read").unwrap();
+    assert_eq!(stage.operation.name, "import.stage");
+    assert!(!stage.changes());
     let c = browser(
         "POST",
         "/v1/export",
@@ -459,12 +460,31 @@ fn browser_transfer_is_the_rpc_it_maps_to() {
     .unwrap();
     assert_eq!(
         (c.operation.name, c.workspaces.clone()),
-        ("export", vec![w])
+        ("export.start", vec![w])
     );
-    assert!(matches!(
-        browser("POST", "/v1/import", Some("commit=perhaps"), b""),
-        Err(ClassifyError::Malformed(_))
-    ));
+    let job = id();
+    for (method, path, operation) in [
+        ("GET", "/v1/transfers".to_string(), "transfer.list"),
+        ("GET", format!("/v1/transfers/{job}"), "transfer.get"),
+        ("POST", format!("/v1/transfers/{job}/link"), "export.read"),
+    ] {
+        let c = browser(method, &path, None, b"").unwrap();
+        assert_eq!(c.operation.name, operation, "{method} {path}");
+        assert!(!c.changes());
+    }
+    for (path, query) in [
+        (format!("/v1/import/{staged}"), "skip_existing=perhaps"),
+        (format!("/v1/import/{staged}"), "commit=true"),
+        ("/v1/import".to_string(), "commit=false"),
+    ] {
+        assert!(
+            matches!(
+                browser("POST", &path, Some(query), b""),
+                Err(ClassifyError::Malformed(_))
+            ),
+            "{path}?{query}"
+        );
+    }
     assert!(matches!(
         browser("GET", "/v1/export/ticket", None, b""),
         Err(ClassifyError::UnknownRoute(_))

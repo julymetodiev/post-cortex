@@ -1,6 +1,6 @@
 [package]
 name = "pcx-host"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -15,7 +15,6 @@ documentation = "https://docs.rs/pcx-host"
 pcx-module-api.workspace = true
 async-trait.workspace = true
 serde.workspace = true
-sha2.workspace = true
 parking_lot.workspace = true
 arc-swap.workspace = true
 # The out-of-process runner: pcx.module.v1 over gRPC on a Unix socket.

@@ -48,7 +48,7 @@ fn by_greet(id: &str) -> (String, String) {
 #[async_trait]
 impl Blobs for World {
     async fn put(&self, bytes: Vec<u8>) -> Result<Attachment, ModuleError> {
-        let sha256 = domain::sha256(&bytes);
+        let sha256 = pcx_module_api::digest::sha256(&bytes);
         self.blobs.lock().insert(sha256.clone(), bytes);
         Ok(Attachment {
             sha256,
@@ -254,6 +254,7 @@ async fn a_version_waits_for_a_person_and_runs_once_approved() {
             decision: "decision-1".into(),
             task: "task-1".into(),
             approved_by: "ana".into(),
+            amended: None,
         })
         .await
         .unwrap();
@@ -412,6 +413,7 @@ async fn a_person_edits_a_file_and_it_waits_as_an_install_does() {
             decision: "decision-1".into(),
             task: "task-1".into(),
             approved_by: "ana".into(),
+            amended: None,
         })
         .await
         .unwrap();

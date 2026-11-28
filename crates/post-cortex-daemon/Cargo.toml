@@ -1,154 +1,84 @@
 [package]
 name = "post-cortex-daemon"
-version.workspace = true
+version = "0.7.12"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "HTTP / gRPC / SSE / stdio daemon for post-cortex. Hosts the rmcp Model Context Protocol surface, the tonic gRPC API, and ships the `pcx` CLI binary."
-keywords = ["post-cortex", "daemon", "grpc", "mcp", "axum"]
-categories = ["command-line-utilities", "database", "web-programming::http-server"]
+description = "The binaries of post-cortex, each with the release version: the `pcx` daemon and CLI (MCP, REST, gRPC, the module host) and the process of each of its modules."
+keywords = ["post-cortex", "daemon", "mcp", "memory", "agents"]
+categories = ["command-line-utilities", "database"]
 readme = "README.md"
 documentation = "https://docs.rs/post-cortex-daemon"
+# A package nothing depends on: it builds the release's binaries
+# (docs/ARCHITECTURE.md section 3).
 
 [dependencies]
-post-cortex-core.workspace = true
-post-cortex-ports.workspace = true
-post-cortex-proto.workspace = true
-post-cortex-memory.workspace = true
-post-cortex-storage.workspace = true
-# Memory's blobs on S3 (`[blobs]`, W24).
-post-cortex-blobs.workspace = true
-# model2vec (the default embedding backend) is always on; the heavy BERT
-# stack (candle + tokenizers) is opt-in via the `bert` feature.
-post-cortex-embeddings = { workspace = true, features = ["model2vec"] }
-post-cortex-transport.workspace = true
-# The module host the daemon composes with the memory module (section 7).
-pcx-host.workspace = true
-# The sandbox and the built-in modules (`[[builtins]]`).
+# The release version (its version is the release's, bumped with it).
+pcx-release = { version = "0.7.12", path = "../pcx-release" }
+pcx-module-api.workspace = true
+tokio.workspace = true
+# The modules' processes (src/bin/pcx-<module>.rs).
 pcx-agent.workspace = true
 pcx-board.workspace = true
 pcx-chief.workspace = true
 pcx-context.workspace = true
-pcx-models.workspace = true
-pcx-sandbox.workspace = true
-pcx-module-launcher.workspace = true
-pcx-dynamic.workspace = true
-pcx-skills.workspace = true
-pcx-webhooks.workspace = true
-pcx-scheduler.workspace = true
-pcx-mail.workspace = true
-pcx-http.workspace = true
-pcx-workflow.workspace = true
-pcx-telegram.workspace = true
 pcx-discord.workspace = true
-pcx-observe.workspace = true
-pcx-ops.workspace = true
+pcx-dynamic.workspace = true
+pcx-greet.workspace = true
+pcx-http.workspace = true
+pcx-mail.workspace = true
+pcx-models.workspace = true
+pcx-module-launcher.workspace = true
+pcx-scheduler.workspace = true
+pcx-skills.workspace = true
 pcx-team.workspace = true
-pcx-tools-fs.workspace = true
-pcx-tools-git.workspace = true
-pcx-tools-shell.workspace = true
-pcx-module-api.workspace = true
-pcx-tunnel.workspace = true
-# The client commands of the `pcx` binary.
+pcx-telegram.workspace = true
+pcx-webhooks.workspace = true
+pcx-workflow.workspace = true
+# `pcx` (src/bin/pcx): the daemon and its client and admin commands.
+post-cortex-compose.workspace = true
 post-cortex-cli.workspace = true
-
-# HTTP / gRPC / SSE
-axum.workspace = true
-tower.workspace = true
-tower-http.workspace = true
-# gRPC-Web over the gRPC routes for browsers (compose::routes).
-tonic-web.workspace = true
-hyper.workspace = true
-tonic.workspace = true
-prost.workspace = true
-pbjson-types.workspace = true
-prost-types.workspace = true
-
-# rmcp (Model Context Protocol server)
-rmcp.workspace = true
-
-# CLI
+post-cortex-core.workspace = true
+post-cortex-memory.workspace = true
+post-cortex-ports.workspace = true
+post-cortex-proto.workspace = true
+post-cortex-storage.workspace = true
+post-cortex-transport.workspace = true
+pcx-host.workspace = true
+# The sandbox's helper mode of `pcx` (Linux, FreeBSD).
+pcx-sandbox.workspace = true
 clap.workspace = true
-dialoguer.workspace = true
-dirs.workspace = true
-toml.workspace = true
-toml_edit.workspace = true
-reqwest.workspace = true
-
-# Compression for export/import (pcx export / import)
-flate2.workspace = true
-zstd.workspace = true
-
-# Async + serialisation
-anyhow.workspace = true
-async-trait.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-schemars.workspace = true
-chrono.workspace = true
-uuid.workspace = true
-thiserror.workspace = true
-futures.workspace = true
-regex.workspace = true
-sha2.workspace = true
-
-# Concurrency
-tokio.workspace = true
-tokio-util.workspace = true
-dashmap.workspace = true
-arc-swap.workspace = true
-parking_lot.workspace = true
-
-# Observability
+tonic.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 tracing-appender.workspace = true
-log.workspace = true
-
-# `pcx migrate` passes its archive through a temporary file.
+tracing-subscriber.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+futures.workspace = true
 tempfile.workspace = true
+tokio-util.workspace = true
+toml.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # `pcx stop` asks the daemon's process to end.
 nix = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
-# `ExportData`, a whole archive in memory, to build and inspect archives.
-post-cortex-core = { workspace = true, features = ["test-support"] }
-# The SearchIndex conformance suite, run over the composed adapters.
-post-cortex-ports = { workspace = true, features = ["conformance"] }
-tokio-test.workspace = true
-serial_test.workspace = true
-portpicker.workspace = true
-tokio-stream = { workspace = true, features = ["net"] }
-http-body-util.workspace = true
-bytes.workspace = true
-
-[[bin]]
-name = "pcx"
-path = "src/bin/pcx/main.rs"
+# The binaries run by their tests (tests/*-process.rs, tests/linux-tools.rs).
+pcx-tools-git.workspace = true
+pcx-tools-shell.workspace = true
+serde_json.workspace = true
 
 [features]
 default = []
-surrealdb-storage = ["post-cortex-storage/surrealdb-storage", "post-cortex-cli/surrealdb-storage"]
-# Opt-in BERT embedding backend (MiniLM / MultilingualMiniLM / TinyBERT /
-# BGESmall); selecting a BERT model without it fails at engine load.
-bert = ["post-cortex-embeddings/bert"]
-# Local cross-encoder reranking (`reranker_model` in daemon.toml).
-rerank = ["post-cortex-embeddings/rerank"]
-# Voyage AI reranking (`voyage_api_key` in daemon.toml or VOYAGE_API_KEY).
-rerank-voyage = ["post-cortex-embeddings/rerank-voyage"]
-# Wires the OpenTelemetry OTLP exporter into observability::init().
-# Forwards to post-cortex-memory so trait-method spans are also
-# exported. When off, observability::init() still installs the fmt
-# subscriber so logs work — only the OTLP layer disappears.
-otel = ["post-cortex-memory/otel"]
-
-[package.metadata.docs.rs]
-all-features = true
-rustdoc-args = ["--cfg", "docsrs"]
+surrealdb-storage = ["post-cortex-compose/surrealdb-storage"]
+bert = ["post-cortex-compose/bert"]
+rerank = ["post-cortex-compose/rerank"]
+rerank-voyage = ["post-cortex-compose/rerank-voyage"]
+otel = ["post-cortex-compose/otel"]
 
 [lints]
 workspace = true

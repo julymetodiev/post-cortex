@@ -362,16 +362,18 @@ impl Engine {
             Awaited::Decision { id } => {
                 listens.insert(DECISION_APPROVED.to_string());
                 listens.insert(DECISION_DECLINED.to_string());
-                // Approved: the step's output is who approved it. Declined
-                // by a person: the step fails, and its `error` edge runs.
+                // Approved: what the board said of it (who, the text they
+                // amended it to), which the step's decision takes. Declined
+                // by a person: the step fails with who and why, and its
+                // `error` edge runs.
                 heard.iter().find_map(|e| {
                     act::approved(e, id)
-                        .map(|approved_by| Ok(Expr::string(approved_by)))
-                        .or_else(|| {
-                            act::declined(e, id).map(|by| {
-                                Err(failure(kinds::DECLINED, &format!("declined by {by}")))
-                            })
+                        .map(|approved| {
+                            as_message(&approved, catalog.messages())
+                                .map(Expr::Message)
+                                .map_err(|why| failure("internal", &format!("an approval: {why}")))
                         })
+                        .or_else(|| act::declined(e, id).map(Err))
                 })
             }
             Awaited::Run { id } => match self.ports.runs.get(id).await? {

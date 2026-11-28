@@ -18,7 +18,7 @@ use post_cortex_proto::skills::{
 use tonic::{Request, Response, Status};
 
 use crate::domain::{Revision, Skill};
-use crate::module::{self, Shared};
+use crate::module::Shared;
 use crate::service::Service;
 
 /// The skills' RPCs over the running module.
@@ -46,7 +46,7 @@ impl Skills for Handlers {
     ) -> Result<Response<SkillRecord>, Status> {
         let scope = Scope::of(&request)?;
         let request = request.into_inner();
-        let running = module::running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let added = Service::new(&docs)
             .add(
@@ -70,7 +70,7 @@ impl Skills for Handlers {
             instructions: request.instructions,
             tools: request.tools.map(|t| t.names),
         };
-        let running = module::running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let changed = Service::new(&docs)
             .update(&request.name, request.version, revision)
@@ -83,7 +83,7 @@ impl Skills for Handlers {
         request: Request<ListSkillsRequest>,
     ) -> Result<Response<SkillList>, Status> {
         let scope = Scope::of(&request)?;
-        let running = module::running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let skills = Service::new(&docs).list().await?;
         Ok(Response::new(SkillList {
@@ -97,7 +97,7 @@ impl Skills for Handlers {
     ) -> Result<Response<SkillRecord>, Status> {
         let scope = Scope::of(&request)?;
         let request = request.into_inner();
-        let running = module::running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let skill = Service::new(&docs).get(&request.name).await?;
         Ok(Response::new(record(skill)))

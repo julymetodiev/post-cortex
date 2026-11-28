@@ -162,6 +162,9 @@ message Comment {
   string title = 3;
   // Its images: blobs of its workspace.
   repeated pcx.v1.Attachment attachments = 4;
+  // Its task's board, by id, to list a board's comments by; empty: written
+  // before it was kept, until the board module fills it at start.
+  string board = 5;
 }
 
 // A decision on a task (document board/decision, titled by what).
@@ -194,6 +197,16 @@ message Decision {
   optional string declined_by = 11;
   // The note of the person who declined it; unset: none.
   optional string decline_note = 12;
+  // The text the person who approved it amended what it decided to (a
+  // draft corrected before it goes out); unset: approved as it was. Only
+  // a person amends; a revoked approval loses it.
+  optional string amended = 13;
+  // The run that asks it, of the workflow that decided it (`decided_by`
+  // `workflow:<name>`), by id; unset: no run asks it.
+  optional string run = 14;
+  // Its task's board, by id, to list a board's decisions by; empty:
+  // written before it was kept, until the board module fills it at start.
+  string board = 15;
 }
 
 // ------------------------------------------------------------------ calls
@@ -519,6 +532,9 @@ message DecideRequest {
   // What it puts at stake: for money its amount (whole units) and
   // currency, for code its branch, for data whether it can be undone.
   pcx.team.v1.Stakes stakes = 6;
+  // The run that asks it, by id, when the caller is a workflow
+  // (`workflow:<name>`); refused from any other; empty: none.
+  string run = 7;
 }
 
 // Approve or decline a decision, or revoke its approval.
@@ -532,6 +548,10 @@ message DecisionRequest {
   uint64 version = 3;
   // For an approval or a refusal: a note for the record; unset: none.
   optional string note = 4;
+  // For an approval only: the text what it decided is amended to (kept as
+  // `Decision.amended`); unset: approved as it is. Refused on a refusal or
+  // a revocation, and when it says nothing.
+  optional string amended = 5;
 }
 
 // Withdraw a decision that waits.
@@ -615,6 +635,9 @@ message DecisionApproved {
   string task = 2;
   // Who approved it (a person, or `policy:<version>`).
   string approved_by = 3;
+  // The text the person amended it to (`Decision.amended`); unset: as it
+  // was.
+  optional string amended = 4;
 }
 
 // A person declined a decision that waited (`board.decision_declined`):
@@ -626,4 +649,7 @@ message DecisionDeclined {
   string task = 2;
   // The person who declined it.
   string declined_by = 3;
+  // Why, as they wrote it (`Decision.decline_note`); unset: they gave no
+  // reason.
+  optional string note = 4;
 }

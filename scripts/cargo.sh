@@ -24,11 +24,13 @@
 #                                     licences, bans, sources; deny.toml); compiles nothing
 #   scripts/cargo.sh audit            cargo audit --deny warnings, as CI runs it
 #                                     (.cargo/audit.toml); compiles nothing
-#   scripts/cargo.sh linux            clippy and rustdoc as CI runs them, on Linux, in a
-#                                     container (scripts/linux-gate.Dockerfile): code under
-#                                     cfg(target_os = "linux"/"freebsd") is not compiled on
-#                                     macOS. Its target directory is the docker volume
-#                                     pcx-linux-target, so this target/ is not touched
+#   scripts/cargo.sh linux            clippy and rustdoc as CI runs them, on Linux: the
+#                                     working tree copied to a Linux host (ssh, named by
+#                                     PCX_LINUX_HOST or the untracked scripts/linux-host),
+#                                     checked there by scripts/linux-gate.sh (code under
+#                                     cfg(target_os = "linux") is not compiled on macOS).
+#                                     Its target directory is the host's
+#                                     ~/pcx-linux-gate/target, so this target/ is not touched
 #   scripts/cargo.sh cloud            clippy of ../post-cortex-cloud
 #   scripts/cargo.sh cloud-test [FILTER]  nextest over ../post-cortex-cloud
 #   scripts/cargo.sh cloud-deny       the advisories of ../post-cortex-cloud's Cargo.lock,
@@ -67,11 +69,22 @@ case $what in
   rustdoc) RUSTDOCFLAGS="-D warnings" cargo doc "${F[@]}" --no-deps --keep-going >"$log" 2>&1; rc=$? ;;
   deny) cargo deny check >"$log" 2>&1; rc=$? ;;
   audit) cargo audit --deny warnings >"$log" 2>&1; rc=$? ;;
-  linux) docker build -q -t pcx-linux-gate -f scripts/linux-gate.Dockerfile scripts >"$log" 2>&1 &&
-    docker run --rm -v "$root":/src:ro -v pcx-linux-target:/target -v pcx-linux-cargo:/usr/local/cargo/registry \
-      -e CARGO_TARGET_DIR=/target -w /src pcx-linux-gate sh -c \
-      'cargo clippy --locked --workspace --all-features --all-targets --keep-going -- -D warnings &&
-       RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps --keep-going' >>"$log" 2>&1; rc=$? ;;
+  # The files git sees of the working tree (tracked, and new ones not ignored), each with
+  # its directories, as rsync's filter: the copy on the host is that and nothing else. Then
+  # the checks there with this Mac's toolchain.
+  linux) toolchain=$(rustc --version | awk '{print $2}')
+    host=${PCX_LINUX_HOST:-$(cat scripts/linux-host 2>/dev/null)}
+    [ -n "$host" ] || { echo "cargo.sh linux: no Linux host: set PCX_LINUX_HOST or write scripts/linux-host" >&2; exit 2; }
+    seen=$(mktemp)
+    git ls-files -co --exclude-standard |
+      awk '{n = split($0, p, "/"); d = ""; for (i = 1; i < n; i++) { d = d p[i] "/"; print "+ /" d } print "+ /" $0}' |
+      sort -u >"$seen"
+    ssh -o BatchMode=yes "$host" mkdir -p pcx-linux-gate/src >"$log" 2>&1 &&
+    rsync -a --delete --delete-excluded --filter="merge $seen" --exclude='*' "$root"/ "$host":pcx-linux-gate/src/ >>"$log" 2>&1 &&
+    scp -q scripts/linux-gate.sh "$host":pcx-linux-gate/linux-gate.sh >>"$log" 2>&1 &&
+    # A connection that stops answering ends in two minutes, not never.
+    ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "$host" "bash pcx-linux-gate/linux-gate.sh $toolchain" >>"$log" 2>&1; rc=$?
+    rm -f "$seen" ;;
   cloud-deny) (cd ../post-cortex-cloud && cargo deny check --config "$root/deny.toml" advisories) >"$log" 2>&1; rc=$? ;;
   cloud) (cd ../post-cortex-cloud && cargo clippy --workspace --all-targets --keep-going -- -D warnings) >"$log" 2>&1; rc=$? ;;
   cloud-test) (cd ../post-cortex-cloud && cargo nextest run --workspace --no-fail-fast "$@") >"$log" 2>&1; rc=$? ;;

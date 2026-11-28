@@ -24,6 +24,8 @@ use tonic::codegen::http::Request;
 
 use super::*;
 
+use pcx_module_api::Stop;
+
 /// A host the runner asks nothing of while it only looks for jobs.
 struct NoHost;
 

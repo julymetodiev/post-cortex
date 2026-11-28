@@ -7,21 +7,27 @@ use crate::capabilities::Health;
 use serde::Serialize;
 
 /// The one health payload (MCP `admin health`, REST `/health`): the typed
-/// [`Health`] plus the legacy `total_updates` (the same count as
-/// `total_requests`, kept for clients that read it).
+/// [`Health`], the release the server runs, and the legacy `total_updates`
+/// (the same count as `total_requests`, kept for clients that read it).
 #[derive(Debug, Clone, Serialize)]
 pub struct HealthPayload {
     /// The health report.
     #[serde(flatten)]
     pub health: Health,
+    /// The release the server runs, which only its binary knows
+    /// (docs/ARCHITECTURE.md section 3).
+    pub version: String,
     /// The same count as `total_requests`.
     pub total_updates: u64,
 }
 
-impl From<Health> for HealthPayload {
-    fn from(health: Health) -> Self {
+impl HealthPayload {
+    /// `health` of a server of release `version`.
+    #[must_use]
+    pub fn new(health: Health, version: &str) -> Self {
         Self {
             total_updates: health.total_requests,
+            version: version.to_string(),
             health,
         }
     }

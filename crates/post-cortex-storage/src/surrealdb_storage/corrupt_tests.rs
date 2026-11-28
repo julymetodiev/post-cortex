@@ -99,7 +99,11 @@ async fn an_unknown_source_status_is_corrupt() {
         "e1".into(),
     )
     .await;
-    assert_corrupt(storage.check_freshness("e1", b"h").await);
+    assert_corrupt(
+        storage
+            .check_freshness_semantic("e1", b"h", None, None)
+            .await,
+    );
     assert_corrupt(
         storage
             .check_freshness_batch(vec![("e1".into(), b"h".to_vec(), None, None)])

@@ -80,6 +80,15 @@ impl Classified {
         self.operation.name == JOIN_WORKSPACE
     }
 
+    /// It reads the transfer jobs (`GetTransfer`, `ListTransfers`,
+    /// `ReadExport`): within any reach, since the Transfer capability shows
+    /// a call with a reach only the jobs of its workspaces (docs/memory.md,
+    /// transfer jobs).
+    #[must_use]
+    pub fn reads_transfers(&self) -> bool {
+        TRANSFER_READS.contains(&self.operation.name)
+    }
+
     /// It reads or writes the user card: a card call that names no
     /// workspace. For a call for a person it is that person's own card
     /// (`post_cortex_core::core::card::CardScope::user_of`), within any
@@ -89,6 +98,9 @@ impl Classified {
         USER_CARD.contains(&self.operation.name) && self.instance_wide()
     }
 }
+
+/// The reads of the transfer jobs, which name no workspace.
+const TRANSFER_READS: [&str; 3] = ["transfer.get", "transfer.list", "export.read"];
 
 /// The operations of a card, the user card when they name no workspace.
 const USER_CARD: [&str; 2] = ["card.get", "card.update"];

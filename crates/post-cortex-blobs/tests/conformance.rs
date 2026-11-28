@@ -3,6 +3,7 @@
 
 //! The blob port's conformance suite over the object store adapter, in
 //! memory (the S3 client is the object store's; staging runs it on S3).
+#![cfg(test)]
 
 async fn open() -> post_cortex_blobs::ObjectBlobs {
     post_cortex_blobs::ObjectBlobs::in_memory()

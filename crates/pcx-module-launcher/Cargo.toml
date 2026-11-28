@@ -1,6 +1,6 @@
 [package]
 name = "pcx-module-launcher"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -20,7 +20,6 @@ nix = { workspace = true, features = ["signal"] }
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tar.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

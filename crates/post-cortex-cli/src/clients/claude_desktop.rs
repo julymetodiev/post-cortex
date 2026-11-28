@@ -112,6 +112,7 @@ pub fn mcp_config(ctx: &SetupContext) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clients::common::support::read_json;
     use crate::clients::common::{cloud_args, remote};
     use std::path::Path;
 
@@ -126,10 +127,6 @@ mod tests {
             remote: false,
             global: false,
         }
-    }
-
-    fn read_json(path: &Path) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
     #[test]

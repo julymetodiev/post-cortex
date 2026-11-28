@@ -45,6 +45,7 @@ fn archive() -> ExportData {
         ExportType::Full,
         CompressionType::None,
         at,
+        "1.2.3",
     );
     let ws = Uuid::from_u128(2);
     for n in 0..2u128 {

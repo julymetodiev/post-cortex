@@ -15,16 +15,16 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use pcx_expr::{Value as Expr, Values};
-use post_cortex_proto::workflow::{
-    Block, Failure, Graph, Join, Step, StepStatus, Workflow, block::Kind,
-};
+use pcx_module_api::Effect;
+use post_cortex_proto::workflow::block::Kind;
+use post_cortex_proto::workflow::{Block, Failure, Graph, Join, Step, StepStatus, Workflow};
+use prost_reflect::DescriptorPool;
 
 use crate::domain::graph::{ERROR, NEXT, shape};
 use crate::domain::retry::{backoff, failure, kinds, retryable};
 use crate::domain::value::{as_message, read};
 use crate::domain::work::{self, Work};
 use crate::domain::{Catalog, Checked};
-use prost_reflect::DescriptorPool;
 
 /// A step of the journal: the step without its input and output, which
 /// are read once, when it is recorded (docs/modules/workflow.md, data
@@ -267,7 +267,13 @@ impl Plan<'_> {
                         .clone()
                         .unwrap_or_else(|| failure("internal", "a step failed with no failure"));
                     let attempts = block.retry.as_ref().map_or(1, |r| r.attempts.max(1));
-                    let effect = self.checked.found.tools.get(id).map(|t| t.effect);
+                    // A model step changes nothing outside: it is tried
+                    // again as a read is (owner 2026-11-21: an answer out of
+                    // its schema, or none, failed whole runs).
+                    let effect = match &block.kind {
+                        Some(Kind::Model(_)) => Some(Effect::Read),
+                        _ => self.checked.found.tools.get(id).map(|t| t.effect),
+                    };
                     if step.attempt < attempts && retryable(effect, &failed.kind) {
                         let not_before = step
                             .ended_at

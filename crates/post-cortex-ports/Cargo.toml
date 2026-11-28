@@ -1,6 +1,6 @@
 [package]
 name = "post-cortex-ports"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -21,16 +21,17 @@ thiserror.workspace = true
 serde.workspace = true
 uuid.workspace = true
 chrono.workspace = true
+# The stream of a kept file (`TransferStore`); `futures::join!` for the
+# concurrent conformance cases.
+futures.workspace = true
 
-# `conformance`: `futures::join!` for the concurrent cases, JSON to
-# compare stored values.
-futures = { workspace = true, optional = true }
+# `conformance`: JSON to compare stored values.
 serde_json = { workspace = true, optional = true }
 
 [features]
 default = []
 # The shared conformance suites, for adapter crates' tests.
-conformance = ["dep:futures", "dep:serde_json"]
+conformance = ["dep:serde_json"]
 
 [package.metadata.docs.rs]
 all-features = true

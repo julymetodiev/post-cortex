@@ -10,13 +10,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_documents::Documents;
 use pcx_module_api::bus::Followed;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
-    API_VERSION, Capability, EVERY_MODULE, Event, HostContext, Manifest, Module, ModuleError,
-    ModuleErrorKind, ModuleHost, ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, EVERY_MODULE, HostContext, Manifest, Module, ModuleError,
+    ModuleErrorKind, ModuleHost, ModuleKind, Scope,
 };
 use post_cortex_proto::workflow::WorkflowConfig;
 use post_cortex_proto::workflow::workflows_server::WorkflowsServer;
@@ -239,7 +238,9 @@ impl Started {
             }
         });
     }
+}
 
+impl pcx_module_api::Stop for Started {
     /// Stop driving the runs: they stay as their journals have them.
     fn stop(&self) {
         self.stop.cancel();
@@ -249,7 +250,7 @@ impl Started {
 
 /// The running module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Arc<Started>>>>;
+pub type Shared = pcx_module_api::Slot<Arc<Started>>;
 
 /// The running module of `shared` in the workspace a call in `scope` is
 /// asked from.
@@ -257,13 +258,7 @@ pub type Shared = Arc<Mutex<Option<Arc<Started>>>>;
 /// # Errors
 /// `Unavailable` before it starts; [`Started::asked_from`]'s.
 pub fn running(shared: &Shared, scope: &Scope) -> Result<Running, ModuleError> {
-    let started = shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::Unavailable,
-            "the workflow module has not started",
-        )
-    })?;
-    started.asked_from(scope)
+    shared.get()?.asked_from(scope)
 }
 
 /// The `workflow` module.
@@ -277,13 +272,14 @@ impl WorkflowModule {
     pub const ID: &'static str = MODULE_ID;
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Workflows: graphs of steps over every module's tools, run when something happens, each step kept in a journal.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::WriteMemory.into(), Capability::Models.into()],
@@ -297,14 +293,8 @@ impl WorkflowModule {
                 rpcs: specs::rpcs(),
                 ..Manifest::default()
             },
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for WorkflowModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -338,37 +328,22 @@ impl Module for WorkflowModule {
         });
         started.resume();
         started.follow();
-        if let Some(old) = self.running.lock().replace(started) {
-            old.stop();
-        }
+        self.running.start(started);
         Ok(())
     }
 
     /// Its `pcx.workflow.v1.Workflows` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(
             WorkflowsServer::new(handlers),
         )))
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("the workflow module serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(started) = self.running.lock().take() {
-            started.stop();
-        }
+        self.running.stop();
         Ok(())
     }
 }

@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use chrono::TimeDelta;
 use pcx_module_api::Effect;
-
 use post_cortex_proto::board::{Task, TaskList, TaskRecord};
 use post_cortex_proto::workflow::{Fired, ForEach, Graph, Retry, StepStatus, block};
 use prost_reflect::DynamicMessage;
@@ -13,7 +12,7 @@ use prost_reflect::DynamicMessage;
 use super::*;
 use crate::domain::check;
 use crate::domain::value::write;
-use crate::test_support::{block, catalog, edge, set, workflow};
+use crate::test_support::{block, catalog, edge, set, turn_of, workflow};
 
 /// A run of `workflow` driven in memory: each act done at once, a tool
 /// answered by `answer` (its block's id and attempt).
@@ -101,6 +100,26 @@ fn drive(
                     match answer(&act.block, act.attempt, request) {
                         Ok(response) => Step {
                             output: Some(write(&Expr::Message(response)).unwrap()),
+                            port: "next".into(),
+                            ..step(&act, StepStatus::Succeeded)
+                        },
+                        Err(failure) => Step {
+                            failure: Some(failure),
+                            ..step(&act, StepStatus::Failed)
+                        },
+                    }
+                }
+                // A model answered as a tool is: `answer` says whether
+                // it fits (its example) or fails.
+                Work::Model { output, .. } => {
+                    driven
+                        .calls
+                        .push((act.at.clone(), act.block.clone(), act.attempt));
+                    match answer(&act.block, act.attempt, &tasks(0)) {
+                        Ok(_) => Step {
+                            output: Some(
+                                write(&Expr::map(pcx_expr::schema::example(output))).unwrap(),
+                            ),
                             port: "next".into(),
                             ..step(&act, StepStatus::Succeeded)
                         },
@@ -208,6 +227,43 @@ fn a_read_that_fails_is_tried_again_after_its_backoff_then_fails_the_run() {
     assert!(!retryable(Some(Effect::Write), "internal"));
     assert!(retryable(Some(Effect::Write), "unavailable"));
     assert!(!retryable(Some(Effect::Read), "invalid_argument"));
+}
+
+#[test]
+fn a_model_step_whose_answer_does_not_fit_is_asked_again() {
+    use post_cortex_proto::workflow::{Field, ModelBlock, Schema};
+    // Owner 2026-11-21: one answer out of its schema (a line over its
+    // limit, or no call of the tool) failed whole runs.
+    let mut w = turn_of("", &[]);
+    let graph = w.graph.as_mut().unwrap();
+    graph.blocks[1] = block(
+        "look",
+        block::Kind::Model(ModelBlock {
+            prompt: "Is anything firing?".into(),
+            output: Some(Schema {
+                fields: vec![Field {
+                    name: "report".into(),
+                    r#type: "string".into(),
+                    required: true,
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        }),
+    );
+    graph.blocks[1].retry = Some(Retry { attempts: 3 });
+    let (next, driven) = drive(&w, Values::new(), |_, attempt, _| {
+        if attempt < 3 {
+            Err(failure(kinds::ANSWER, "report: has 167, more than 160"))
+        } else {
+            Ok(tasks(0))
+        }
+    });
+    assert!(matches!(next, Next::Succeeded(_)), "{next:?}");
+    assert_eq!(
+        driven.calls.iter().map(|c| c.2).collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
 }
 
 #[test]

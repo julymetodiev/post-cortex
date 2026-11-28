@@ -168,6 +168,43 @@ async fn jobs_are_kept_by_name_with_when_they_are_due_next() {
 }
 
 #[tokio::test]
+async fn a_job_the_rules_no_longer_read_is_never_due_and_holds_no_other() {
+    let (docs, clock) = (documents(), Moving::at("2026-10-27T06:30:00Z"));
+    let service = Service::new(&docs, &clock);
+    service.add_job(probe()).await.unwrap();
+    // Written before a newer cron parser refused it: a bare `L` in the
+    // day-of-week field (croner 5).
+    let unread = Job {
+        name: "last-day".into(),
+        when: Some(When::Cron(post_cortex_proto::scheduler::Cron {
+            expression: "0 0 * * L".into(),
+            time_zone: String::new(),
+        })),
+        ..probe()
+    };
+    assert!(domain::check(&unread).is_err(), "the rules refuse it now");
+    service.jobs().create(&unread, "").await.unwrap();
+
+    let listed = service.list_jobs().await.unwrap().jobs;
+    let next = |name: &str| {
+        listed
+            .iter()
+            .find(|j| j.job.as_ref().is_some_and(|j| j.name == name))
+            .map(|j| j.next.is_some())
+    };
+    assert_eq!((next("last-day"), next("probe")), (Some(false), Some(true)));
+    clock.set("2026-10-27T07:01:00Z");
+    let due: Vec<String> = service
+        .due()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(job, _)| job.data.name)
+        .collect();
+    assert_eq!(due, ["probe"], "the other job is still due");
+}
+
+#[tokio::test]
 async fn a_due_job_runs_once_and_its_run_says_how_it_ended() {
     let (docs, clock, world) = (
         documents(),

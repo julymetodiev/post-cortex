@@ -80,6 +80,7 @@ fn test_export_data_new() {
         ExportType::Full,
         CompressionType::Gzip,
         chrono::Utc::now(),
+        "1.2.3",
     );
     assert_eq!(export.format_version, EXPORT_FORMAT_VERSION);
     assert!(export.schema.is_some());
@@ -225,6 +226,7 @@ async fn encoded_exports_decode_and_preview() {
         ExportType::Full,
         CompressionType::None,
         chrono::Utc::now(),
+        "1.2.3",
     );
     let session = ActiveSession::new(Uuid::new_v4(), Some("s".into()), None, chrono::Utc::now());
     let other = ActiveSession::new(Uuid::new_v4(), None, None, chrono::Utc::now());
@@ -335,6 +337,7 @@ async fn a_1_2_0_archive_still_imports() {
         ExportType::Full,
         CompressionType::None,
         chrono::Utc::now(),
+        "1.2.3",
     );
     current.sessions.push(ExportedSession {
         session: StoredSession::new(session.clone(), vec![]),
@@ -398,6 +401,7 @@ async fn test_compressed_export() {
         ExportType::Full,
         CompressionType::Gzip,
         chrono::Utc::now(),
+        "1.2.3",
     );
 
     // Test gzip

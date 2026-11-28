@@ -148,6 +148,15 @@ const IMPORT: Effect = Effect::Write {
     commit: Some("settings.commit"),
 };
 
+/// A started import adds what its staged preview counts (the archive's
+/// records, workspaces and messages after its filters), which its job
+/// carries in `result` until it ends (docs/memory.md, transfer jobs).
+const IMPORT_START: Effect = write(&[
+    tally(Counter::Records, Count::Answer("result.updates")),
+    tally(Counter::Workspaces, Count::Answer("result.workspaces")),
+    tally(Counter::Messages, Count::Answer("result.messages")),
+]);
+
 const fn tally(counter: Counter, by: Count) -> Tally {
     Tally { counter, by }
 }
@@ -399,13 +408,31 @@ pub static OPERATIONS: &[Operation] = &[
     op("freshness.stale_entries", "freshness::stale_entries", "Stale entries of a source", "GetStaleEntriesBySourceResponse",
         &[], &["GetStaleEntriesBySource"], &[])
         .does(READ, NONE),
-    // Transfer
-    op("export", "transfer::plan_export", "Export sessions and workspaces (stream)", "ExportChunk",
+    // Transfer: every export and import is a job (docs/memory.md, transfer jobs)
+    op("export", "transfer::export_now", "Export sessions and workspaces, waited for, its file streamed", "ExportChunk",
         &[], &["Export"], &[])
         .does(READ, EXPORT),
-    op("import", "transfer::import", "Import an export (stream)", "ImportResponse",
+    op("export.start", "transfer::start_export", "Export sessions and workspaces as a job", "TransferJob",
+        &[], &["StartExport"], &[])
+        .does(READ, EXPORT),
+    op("export.read", "transfer::read_export", "The file of a done export (stream)", "ExportChunk",
+        &[], &["ReadExport"], &[])
+        .does(READ, NONE),
+    op("import", "transfer::import_now", "Import an export (stream)", "ImportResponse",
         &[], &["Import"], &[])
         .does(IMPORT, NONE),
+    op("import.stage", "transfer::stage_import", "Upload an archive and keep it an hour with its preview (stream)", "StagedImport",
+        &[], &["StageImport"], &[])
+        .does(READ, NONE),
+    op("import.start", "transfer::start_import", "Import a staged archive as a job", "TransferJob",
+        &[], &["StartImport"], &[])
+        .does(IMPORT_START, NONE),
+    op("transfer.get", "transfer::transfer", "A transfer job of the caller's", "TransferJob",
+        &[], &["GetTransfer"], &[])
+        .does(READ, NONE),
+    op("transfer.list", "transfer::transfers", "The caller's transfer jobs, newest first", "ListTransfersResponse",
+        &[], &["ListTransfers"], &[])
+        .does(READ, NONE),
     // Admin
     op("health", "admin::health", "Health of the memory instance", "HealthPayload",
         &[mcp("admin", &["health"])], &["Health"], &["GET /health"])

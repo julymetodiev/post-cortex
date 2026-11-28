@@ -202,7 +202,13 @@ impl Workflows for Handlers {
         let workflows = running.workflows(&scope);
         let kept = running
             .engine
-            .install(&scope, &workflows, &req.module, &req.template, &req.values)
+            .install(
+                &scope,
+                &workflows,
+                (&req.module, &req.template),
+                &req.values,
+                req.update,
+            )
             .await?;
         Ok(Response::new(workflow_record(kept)))
     }
@@ -247,9 +253,13 @@ impl Workflows for Handlers {
         let scope = Scope::of(&request)?;
         let running = running(&self.shared, &scope)?;
         let req = request.into_inner();
-        let runs = running.engine.runs(&req.workflow, req.limit).await?;
+        let (runs, more) = running
+            .engine
+            .runs(&req.workflow, req.status, &req.before, req.limit)
+            .await?;
         Ok(Response::new(RunList {
             runs: runs.into_iter().map(run_record).collect(),
+            more,
         }))
     }
 

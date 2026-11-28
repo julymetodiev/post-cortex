@@ -180,31 +180,15 @@ fn capture_turn(event: &str, input: &Value) -> Option<Turn> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clients::common::support::{read_json, test_ctx};
     use crate::clients::common::{cloud_args, remote};
-
-    fn ctx(dir: &Path, capture: bool) -> SetupContext {
-        SetupContext {
-            project_dir: dir.to_path_buf(),
-            session_id: "S1".into(),
-            workspace_id: "W1".into(),
-            daemon_url: "http://127.0.0.1:3737".into(),
-            capture,
-            profile: "self".into(),
-            remote: false,
-            global: false,
-        }
-    }
-
-    fn read_json(path: &Path) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-    }
 
     #[test]
     fn install_writes_agents_md_and_user_mcp_and_is_idempotent() {
         let project = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         let mcp = home.path().join("devin/mcp_config.json");
-        let ctx = ctx(project.path(), false);
+        let ctx = test_ctx(project.path(), false);
 
         let lines = install_at(&ctx, std::slice::from_ref(&mcp)).unwrap();
         assert_eq!(lines.len(), 2);
@@ -237,13 +221,14 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let mcp = home.path().join("mcp_config.json");
         std::fs::write(&mcp, r#"{"mcpServers":{"other":{"command":"x"}}}"#).unwrap();
-        install_at(&ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
+        install_at(&test_ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
         let v = read_json(&mcp);
         assert_eq!(v["mcpServers"]["other"]["command"], "x");
         assert!(v["mcpServers"]["post-cortex"].is_object());
 
         std::fs::write(&mcp, "{ // mine\n}").unwrap();
-        let lines = install_at(&ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
+        let lines =
+            install_at(&test_ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
         assert!(lines[1].contains("Skipped") && lines[1].contains("pcx mcp-config windsurf"));
         assert_eq!(std::fs::read_to_string(&mcp).unwrap(), "{ // mine\n}");
     }
@@ -252,9 +237,9 @@ mod tests {
     fn remote_install_writes_the_stdio_entry_and_no_token() {
         let project = tempfile::tempdir().unwrap();
         let mcp = project.path().join("mcp_config.json");
-        install_at(&ctx(project.path(), true), std::slice::from_ref(&mcp)).unwrap();
+        install_at(&test_ctx(project.path(), true), std::slice::from_ref(&mcp)).unwrap();
         install_at(
-            &remote(ctx(project.path(), true)),
+            &remote(test_ctx(project.path(), true)),
             std::slice::from_ref(&mcp),
         )
         .unwrap();
@@ -265,7 +250,7 @@ mod tests {
             json!({ "command": "pcx", "args": cloud_args(Client::Windsurf) })
         );
         assert!(!text.contains("Bearer"), "{text}");
-        let hooks = std::fs::read_to_string(hooks_file(&ctx(project.path(), true))).unwrap();
+        let hooks = std::fs::read_to_string(hooks_file(&test_ctx(project.path(), true))).unwrap();
         assert!(
             hooks.contains("--profile cloud") && !hooks.contains("--url"),
             "{hooks}"
@@ -302,7 +287,7 @@ mod tests {
             r#"{"hooks":{"post_cascade_response":[{"command":"mine.sh"}],"pre_run_command":[{"command":"guard"}]}}"#,
         )
         .unwrap();
-        let ctx = ctx(project.path(), true);
+        let ctx = test_ctx(project.path(), true);
         let lines = install_at(&ctx, std::slice::from_ref(&mcp)).unwrap();
         assert!(
             lines[2].contains("Updated: .windsurf/hooks.json"),
@@ -331,7 +316,7 @@ mod tests {
         let devin = project.path().join(".devin/hooks.json");
         std::fs::create_dir_all(devin.parent().unwrap()).unwrap();
         std::fs::write(&devin, "{}").unwrap();
-        let ctx = ctx(project.path(), true);
+        let ctx = test_ctx(project.path(), true);
         assert_eq!(hooks_file(&ctx), devin);
         let mcp = project.path().join("mcp_config.json");
         install_at(&ctx, std::slice::from_ref(&mcp)).unwrap();
@@ -351,7 +336,8 @@ mod tests {
             r#"{"hooks":{"pre_user_prompt":[{"command":"mine.sh"},{"command":"pcx hook windsurf pre_user_prompt --session OLD"}]}}"#,
         )
         .unwrap();
-        let lines = install_at(&ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
+        let lines =
+            install_at(&test_ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
         assert!(
             lines[2].contains("Updated: .windsurf/hooks.json"),
             "{lines:?}"
@@ -364,7 +350,8 @@ mod tests {
         assert!(v["hooks"].get("post_cascade_response").is_none());
 
         // Nothing of ours left: the file is not touched or reported.
-        let lines = install_at(&ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
+        let lines =
+            install_at(&test_ctx(project.path(), false), std::slice::from_ref(&mcp)).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
     }
 
@@ -413,7 +400,7 @@ mod tests {
     #[test]
     fn mcp_config_names_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let text = mcp_config(&ctx(dir.path(), false));
+        let text = mcp_config(&test_ctx(dir.path(), false));
         assert!(text.starts_with("// Merge into ~/.config/devin/mcp_config.json"));
         let json_part = text.split_once('\n').unwrap().1;
         let v: Value = serde_json::from_str(json_part).unwrap();

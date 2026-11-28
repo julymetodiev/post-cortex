@@ -5,8 +5,8 @@
 //! history (cards also by time), messages by free positions, and their
 //! embeddings.
 
-use crate::capabilities::transfer::preview::ConflictResolution;
 use chrono::{DateTime, Utc};
+use post_cortex_core::archive::ConflictResolution;
 use post_cortex_core::archive::{ExportedEmbedding, ImportOptions, ImportResult, card_histories};
 use post_cortex_core::core::card::{Card, CardScope};
 use post_cortex_core::core::dismissal::RadarDismissal;

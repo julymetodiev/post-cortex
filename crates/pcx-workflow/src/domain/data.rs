@@ -15,7 +15,7 @@ mod eval;
 mod order;
 mod waves;
 
-pub use eval::Gave;
+pub use eval::{Gave, gave};
 
 use std::sync::Arc;
 

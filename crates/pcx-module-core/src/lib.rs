@@ -18,6 +18,7 @@ pub mod bus;
 mod callback;
 pub mod channel;
 mod config;
+pub mod digest;
 mod error;
 mod grant;
 pub mod grpc;
@@ -40,12 +41,16 @@ pub use error::{ModuleError, ModuleErrorKind, OFFLINE_METADATA};
 pub use grant::TurnGrant;
 pub use handoff::{DESCRIPTORS_ENV, DESCRIPTORS_FILE};
 pub use log::{LOG_LINES, LogLine, LogRing, LogSource};
-pub use manifest::{API_VERSION, EVERY_MODULE, compatible, uses};
+pub use manifest::{
+    API_VERSION, EVERY_MODULE, compatible, document_kind, rpc, rpc_path, rpcs, uses,
+};
 pub use post_cortex_proto::module::{
     ApiVersion, Capability, DocumentKind, Event, EventEnvelope, EventKind, FailurePolicy,
     FilesystemGrant, HookSpecificOutput, Manifest, MemoryFilter, ModuleKind, Outcome, PersonRole,
     Prompt, PromptArgument, PromptContent, PromptMessage, PromptRole, Resource, Rpc, Subscription,
 };
 pub use scope::{AGENTS_DOMAIN, AgentAuthor, MAX_CALL_DEPTH, Scope, metadata, narrower};
-pub use serve::{DEFAULT_DEADLINE, Process, SOCKET_ENV, ServeError, Start, logs, serve};
+pub use serve::{
+    DEFAULT_DEADLINE, Process, SOCKET_ENV, ServeError, Start, logs, request_scope, serve,
+};
 pub use tool::{Effect, ToolOutput, ToolSpec, Visibility, agent_may_call, effect_from_wire};

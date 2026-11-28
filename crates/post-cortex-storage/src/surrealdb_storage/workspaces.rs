@@ -20,10 +20,7 @@ use surrealdb::types::SurrealValue;
 use tracing::debug;
 use uuid::Uuid;
 
-/// Unix seconds now.
-fn now_secs() -> u64 {
-    chrono::Utc::now().timestamp().max(0) as u64
-}
+use crate::clock::now_secs;
 
 fn project_records(projects: &[WorkspaceProject]) -> Vec<WorkspaceProjectRecord> {
     projects

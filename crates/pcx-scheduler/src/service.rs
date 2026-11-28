@@ -108,10 +108,11 @@ impl<'a> Service<'a> {
         .map_err(|rule| ModuleError::new(ModuleErrorKind::Conflict, rule.to_string()))
     }
 
-    /// The jobs by name, each with its last run and when it is due next.
+    /// The jobs by name, each with its last run and when it is due next
+    /// (none for a job the rules no longer read).
     ///
     /// # Errors
-    /// Memory failed; a job the rules refuse.
+    /// Memory failed.
     pub async fn list_jobs(&self) -> Result<JobList, ModuleError> {
         let read = self.jobs().all::<Job>(None).await?;
         // Each job's last run at once: the list waits for the slowest.
@@ -200,7 +201,13 @@ impl<'a> Service<'a> {
 
     async fn job_record(&self, job: Item<Job>) -> Result<JobRecord, ModuleError> {
         let (anchor, last) = self.anchor(&job).await?;
-        let next = domain::next(&job.data, anchor, self.clock.now()).map_err(broken)?;
+        // A job the rules no longer read (a newer cron parser refuses its
+        // expression) is listed without a next time; its update mends it
+        // (docs/modules/scheduler.md).
+        let next = domain::next(&job.data, anchor, self.clock.now()).unwrap_or_else(|why| {
+            tracing::warn!(job = %job.data.name, %why, "a job the scheduler cannot read is never due");
+            None
+        });
         Ok(JobRecord {
             id: job.document.id,
             version: job.document.version,
@@ -243,17 +250,22 @@ impl<'a> Service<'a> {
             .map_err(broken)
     }
 
-    /// The jobs due now, each with the one time it is due.
+    /// The jobs due now, each with the one time it is due; a job the rules
+    /// no longer read is not due and holds no other (docs/modules/scheduler.md).
     ///
     /// # Errors
-    /// Memory failed; a job the rules refuse.
+    /// Memory failed.
     pub async fn due(&self) -> Result<Vec<(Item<Job>, DateTime<Utc>)>, ModuleError> {
         let now = self.clock.now();
         let mut due = Vec::new();
         for job in self.jobs().all::<Job>(None).await? {
             let (anchor, _) = self.anchor(&job).await?;
-            if let Some(at) = domain::due(&job.data, anchor, now).map_err(broken)? {
-                due.push((job, at));
+            match domain::due(&job.data, anchor, now) {
+                Ok(Some(at)) => due.push((job, at)),
+                Ok(None) => {}
+                Err(why) => {
+                    tracing::warn!(job = %job.data.name, %why, "a job the scheduler cannot read is never due");
+                }
             }
         }
         Ok(due)

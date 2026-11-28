@@ -5,6 +5,7 @@
 //! their timeout and their cancel. On Linux the helper is the `pcx` binary,
 //! so the cases run in `tests/linux_helper.rs`, whose binary is its own
 //! helper.
+#![cfg(target_os = "macos")]
 
 use std::path::Path;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{Launcher, SandboxModule};
 
 fn provider(scratch: &Path) -> Arc<dyn SandboxProvider> {
-    SandboxModule::new(Launcher::platform(None).unwrap(), scratch)
+    SandboxModule::new("0.0.0", Launcher::platform(None).unwrap(), scratch)
         .sandbox_provider()
         .unwrap()
 }

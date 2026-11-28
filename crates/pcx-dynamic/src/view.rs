@@ -98,15 +98,18 @@ mod tests {
     /// The view fits the module's RPCs, as the host checks it at load.
     #[test]
     fn the_view_fits_the_rpcs() {
-        let module = crate::DynamicModule::new(crate::LauncherConfig {
-            socket: "/s".into(),
-            sockets: "/d".into(),
-            runtimes: Runtimes {
-                python: "/py".into(),
-                deno: "/deno".into(),
-                imports: "/imports.json".into(),
+        let module = crate::DynamicModule::new(
+            "0.0.0",
+            crate::LauncherConfig {
+                socket: "/s".into(),
+                sockets: "/d".into(),
+                runtimes: Runtimes {
+                    python: "/py".into(),
+                    deno: "/deno".into(),
+                    imports: "/imports.json".into(),
+                },
             },
-        });
+        );
         pcx_module_api::view::check(module.manifest()).unwrap();
     }
 }

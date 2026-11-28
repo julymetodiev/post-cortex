@@ -14,7 +14,8 @@ use pcx_documents::InMemoryDocuments;
 use pcx_module_api::bus::EventFeed;
 use pcx_module_api::{ModuleError, ModuleErrorKind, Scope};
 use post_cortex_proto::board::{
-    Decision, DecisionApproved, DecisionRecord, Task, TaskList, TaskRecord, Thread,
+    Decision, DecisionApproved, DecisionDeclined, DecisionRecord, Task, TaskList, TaskRecord,
+    Thread,
 };
 use post_cortex_proto::module::{BusEvent, WorkflowTemplate};
 use post_cortex_proto::workflow::{Approved, Map, Run, RunStatus, Value as Proto, Workflow, value};
@@ -159,11 +160,13 @@ impl Tools for Board {
     }
 }
 
-/// Nothing of these is asked here; the events published are kept, and a
-/// turn of an absent member cannot be asked.
+/// Nothing of these is asked here; the events published and the blobs put
+/// are kept, and a turn of an absent member cannot be asked.
 #[derive(Default)]
 pub struct Unused {
     pub published: Mutex<Vec<String>>,
+    /// The blobs put, by their SHA-256.
+    pub blobs: Mutex<HashMap<String, Vec<u8>>>,
     /// The members no team has: a turn of one cannot be asked.
     pub absent: Mutex<Vec<String>>,
     /// What the agent's next turns answer, in order; none: no agent here.
@@ -251,18 +254,18 @@ impl Events for Unused {
 
 #[async_trait]
 impl Blobs for Unused {
-    async fn put(&self, _: Vec<u8>) -> Result<String, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::Unavailable,
-            "no blobs here",
-        ))
+    async fn put(&self, bytes: Vec<u8>) -> Result<String, ModuleError> {
+        let sha256 = pcx_module_api::digest::sha256(&bytes);
+        self.blobs.lock().insert(sha256.clone(), bytes);
+        Ok(sha256)
     }
 
-    async fn get(&self, _: &str) -> Result<Vec<u8>, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::Unavailable,
-            "no blobs here",
-        ))
+    async fn get(&self, sha256: &str) -> Result<Vec<u8>, ModuleError> {
+        self.blobs
+            .lock()
+            .get(sha256)
+            .cloned()
+            .ok_or_else(|| ModuleError::new(ModuleErrorKind::NotFound, format!("no blob {sha256}")))
     }
 }
 
@@ -362,6 +365,12 @@ pub fn input(limit: i64) -> Map {
 
 /// The board's event of decision `decision-1` approved by `by`.
 pub fn approved(by: &str) -> BusEvent {
+    approved_as(by, None)
+}
+
+/// The board's event of decision `decision-1` approved by `by`, amended to
+/// `amended`.
+pub fn approved_as(by: &str, amended: Option<&str>) -> BusEvent {
     BusEvent {
         name: "board.decision_approved".into(),
         payload: Some(pbjson_types::Any {
@@ -370,6 +379,27 @@ pub fn approved(by: &str) -> BusEvent {
                 decision: "decision-1".into(),
                 task: "task-1".into(),
                 approved_by: by.into(),
+                amended: amended.map(str::to_string),
+            }
+            .encode_to_vec()
+            .into(),
+        }),
+        ..Default::default()
+    }
+}
+
+/// The board's event of decision `decision-1` declined by `by`, because of
+/// `note`.
+pub fn declined(by: &str, note: Option<&str>) -> BusEvent {
+    BusEvent {
+        name: "board.decision_declined".into(),
+        payload: Some(pbjson_types::Any {
+            type_url: DecisionDeclined::type_url(),
+            value: DecisionDeclined {
+                decision: "decision-1".into(),
+                task: "task-1".into(),
+                declined_by: by.into(),
+                note: note.map(str::to_string),
             }
             .encode_to_vec()
             .into(),

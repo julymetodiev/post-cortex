@@ -237,29 +237,20 @@ pub async fn hook(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn ctx(dir: &std::path::Path) -> SetupContext {
-        SetupContext {
-            project_dir: dir.to_path_buf(),
-            session_id: "S1".into(),
-            workspace_id: "W1".into(),
-            daemon_url: "http://127.0.0.1:3737".into(),
-            capture: false,
-            profile: "self".into(),
-            remote: false,
-            global: false,
-        }
-    }
+    use crate::clients::common::support::test_ctx;
 
     #[test]
     fn claude_code_hint_follows_the_profile() {
         let dir = tempfile::tempdir().unwrap();
-        let local = mcp_config(Client::ClaudeCode, &ctx(dir.path()));
+        let local = mcp_config(Client::ClaudeCode, &test_ctx(dir.path(), false));
         assert!(
             local.contains("--transport http post-cortex http://127.0.0.1:3737/mcp"),
             "{local}"
         );
-        let cloud = mcp_config(Client::ClaudeCode, &common::remote(ctx(dir.path())));
+        let cloud = mcp_config(
+            Client::ClaudeCode,
+            &common::remote(test_ctx(dir.path(), false)),
+        );
         assert!(
             cloud.contains(
                 "claude mcp add --scope user post-cortex -- pcx mcp --profile cloud --author claude-code\n"
@@ -275,7 +266,7 @@ mod tests {
     fn project_hooks_are_detected() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!has_project_hooks(Client::Codex, dir.path()));
-        let project = ctx(dir.path());
+        let project = test_ctx(dir.path(), false);
         install(Client::Codex, &project).unwrap();
         assert!(has_project_hooks(Client::Codex, dir.path()));
         assert!(!has_project_hooks(Client::Cursor, dir.path()));
@@ -283,7 +274,7 @@ mod tests {
         let global = SetupContext {
             project_dir: home.path().to_path_buf(),
             global: true,
-            ..ctx(home.path())
+            ..test_ctx(home.path(), false)
         };
         install(Client::Codex, &global).unwrap();
         assert!(!has_project_hooks(Client::Codex, home.path()));

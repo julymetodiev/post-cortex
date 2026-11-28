@@ -24,7 +24,7 @@ use std::io::Write;
 use chrono::Utc;
 use post_cortex_core::archive::{
     ArchiveHeader, ArchivePart, ArchiveSize, ExportOptions, ExportScope, ExportType,
-    ExportedEmbedding, ExportedSession, ExportedWorkspace, card_scopes,
+    ExportedEmbedding, ExportedSession, ExportedWorkspace, Progress, TransferState, card_scopes,
 };
 use post_cortex_core::core::card::{Card, CardScope};
 use post_cortex_core::core::message;
@@ -110,7 +110,8 @@ async fn vectors(
     Ok(entries)
 }
 
-/// Count what `scope` covers in `ports` (the first pass).
+/// Count what `scope` covers in `ports` (the first pass), for an archive of
+/// the release `release`, telling `report` how many sessions are counted.
 ///
 /// # Errors
 /// A workspace of the scope does not exist, a session of it cannot be
@@ -119,6 +120,8 @@ pub async fn plan(
     ports: &ArchivePorts,
     scope: &ExportScope,
     options: ExportOptions,
+    release: &str,
+    report: &(dyn Fn(TransferState) + Send + Sync),
 ) -> Result<ExportPlan, TransferError> {
     let stores = &ports.stores;
     let (export_type, sessions, stored) = match scope {
@@ -156,6 +159,7 @@ pub async fn plan(
         export_type,
         options.compression,
         Utc::now(),
+        release,
     );
     header.metadata.embedding_model = options.embedding_model.clone();
 
@@ -201,7 +205,9 @@ pub async fn plan(
 
     let counts = &mut header.metadata;
     let mut failed = Vec::new();
-    for &id in &sessions {
+    let total = sessions.len();
+    for (done, &id) in sessions.iter().enumerate() {
+        report(TransferState::Counting(Progress { done, total }));
         let session = match load_session(ports, id, &options).await? {
             Ok(session) => session,
             Err(e) => {
@@ -219,6 +225,7 @@ pub async fn plan(
             counts.checkpoint_count += stores.checkpoints.list_checkpoints(id).await?.len();
         }
     }
+    report(TransferState::Counting(Progress { done: total, total }));
     if !failed.is_empty() {
         return Err(TransferError::SessionsNotLoaded(failed));
     }
@@ -246,19 +253,24 @@ pub async fn plan(
 
 impl ExportPlan {
     /// Write the archive into `out` (the second pass), through the codec on
-    /// a blocking thread. On failure the archive is left unfinished.
+    /// a blocking thread, telling `report` how many sessions are written.
+    /// On failure the archive is left unfinished.
     ///
     /// # Errors
     /// A session can no longer be loaded, storage failed, or writing
     /// failed.
-    pub async fn write(self, out: Box<dyn Write + Send>) -> Result<ArchiveSize, TransferError> {
+    pub async fn write(
+        self,
+        out: Box<dyn Write + Send>,
+        report: &(dyn Fn(TransferState) + Send + Sync),
+    ) -> Result<ArchiveSize, TransferError> {
         let writer = PartWriter::start(
             std::sync::Arc::clone(&self.ports.codec),
             out,
             self.options.compression,
             self.options.pretty,
         );
-        match self.send(&writer).await {
+        match self.send(&writer, report).await {
             Ok(()) => writer.finish().await,
             Err(e) => {
                 writer.abandon().await;
@@ -269,7 +281,11 @@ impl ExportPlan {
 
     /// Send every part to `writer`; stops early when the writer failed
     /// (its error is then [`PartWriter::finish`]'s).
-    async fn send(self, writer: &PartWriter) -> Result<(), TransferError> {
+    async fn send(
+        self,
+        writer: &PartWriter,
+        report: &(dyn Fn(TransferState) + Send + Sync),
+    ) -> Result<(), TransferError> {
         let Self {
             header,
             ports,
@@ -283,7 +299,9 @@ impl ExportPlan {
             return Ok(());
         }
         let mut exported_positions: HashMap<Uuid, HashSet<u64>> = HashMap::new();
-        for &id in &sessions {
+        let total = sessions.len();
+        for (done, &id) in sessions.iter().enumerate() {
+            report(TransferState::Writing(Progress { done, total }));
             let session = load_session(&ports, id, &options)
                 .await?
                 .map_err(|e| TransferError::SessionsNotLoaded(vec![(id, e)]))?;
@@ -292,6 +310,7 @@ impl ExportPlan {
                 return Ok(());
             }
         }
+        report(TransferState::Writing(Progress { done: total, total }));
         for workspace in workspaces {
             if !writer
                 .send(ArchivePart::Workspace(Box::new(workspace)))

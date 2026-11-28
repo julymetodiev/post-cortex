@@ -5,6 +5,7 @@
 //! racing load or stale copy brings a deleted session back.
 
 use super::write_path_tests::{system, text_record, update_metadata};
+use crate::memory_system::persister::PersistError;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -136,7 +137,13 @@ async fn loads_racing_a_delete_never_bring_the_session_back() {
                         let mut next = (**h.load()).clone();
                         next.set_name(Some("worker".into()), chrono::Utc::now());
                         h.store(Arc::new(next));
-                        let _ = sys.persister.persist_and_wait(&h, vec![]).await;
+                        // Before the delete it is written (and deleted with
+                        // the session), after it is refused.
+                        let persisted = sys.persister.persist_and_wait(&h, vec![]).await;
+                        assert!(
+                            matches!(persisted, Ok(()) | Err(PersistError::SessionDeleted)),
+                            "{persisted:?}"
+                        );
                     }
                 })
             })
@@ -194,7 +201,11 @@ async fn reload_after_eviction_sees_queued_writes_and_stale_copies_delete_nothin
         .await
         .unwrap();
     assert!(second.durable);
-    let _ = sys.persister.persist_and_wait(&stale, vec![]).await;
+    let late = sys.persister.persist_and_wait(&stale, vec![]).await;
+    assert!(
+        matches!(late, Ok(()) | Err(PersistError::HandleSuperseded)),
+        "{late:?}"
+    );
     let stored = sys
         .session_manager
         .load_stored(sid)

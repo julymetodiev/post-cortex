@@ -4,6 +4,7 @@
 //! Message stream stats: many streams in one read, each with its authors,
 //! kept by every write.
 
+use crate::conformance::Case;
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
@@ -35,7 +36,7 @@ fn turn(turn_id: &str, author: Option<&str>) -> NewMessage {
 /// The stats of many streams come in one read, in the order asked, with
 /// each stream's authors; every write keeps them: appends, a deleted
 /// message, retention and the stream's deletion.
-pub async fn stats_of_many_streams_keep_their_authors(stores: &Stores) {
+pub async fn stats_of_many_streams_keep_their_authors(stores: &Stores) -> Case {
     let (s1, empty, s3) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let m = &stores.messages;
     m.append_messages(
@@ -46,20 +47,16 @@ pub async fn stats_of_many_streams_keep_their_authors(stores: &Stores) {
             turn("c", Some("claude")),
         ],
     )
-    .await
-    .unwrap();
-    m.append_messages(s1, vec![turn("d", Some("dev"))])
-        .await
-        .unwrap();
+    .await?;
+    m.append_messages(s1, vec![turn("d", Some("dev"))]).await?;
     m.append_messages(s3, vec![turn("x", Some("hermes"))])
-        .await
-        .unwrap();
+        .await?;
 
-    let all = m.message_stats_of(&[s3, empty, s1]).await.unwrap();
+    let all = m.message_stats_of(&[s3, empty, s1]).await?;
     let one_by_one = [
-        m.message_stats(s3).await.unwrap(),
-        m.message_stats(empty).await.unwrap(),
-        m.message_stats(s1).await.unwrap(),
+        m.message_stats(s3).await?,
+        m.message_stats(empty).await?,
+        m.message_stats(s1).await?,
     ];
     assert_eq!(
         all, one_by_one,
@@ -69,47 +66,39 @@ pub async fn stats_of_many_streams_keep_their_authors(stores: &Stores) {
     assert_eq!(all[2].count, 4);
     assert_eq!(all[2].authors, ["claude", "dev"], "each once, sorted");
     assert_eq!(all[0].authors, ["hermes"]);
-    assert!(m.message_stats_of(&[]).await.unwrap().is_empty());
+    assert!(m.message_stats_of(&[]).await?.is_empty());
 
     // The only "claude" turn goes: so does its author.
-    assert!(m.delete_message(s1, 2).await.unwrap());
-    let after = m.message_stats(s1).await.unwrap();
+    assert!(m.delete_message(s1, 2).await?);
+    let after = m.message_stats(s1).await?;
     assert_eq!(
         (after.count, after.authors.clone()),
         (3, vec!["dev".to_string()])
     );
-    assert_eq!(m.message_stats_of(&[s1]).await.unwrap(), [after]);
+    assert_eq!(m.message_stats_of(&[s1]).await?, [after]);
 
     // Retention takes s3's only (old) turn.
     m.append_messages(s3, vec![aged("y", Some("old"), 120)])
-        .await
-        .unwrap();
-    assert_eq!(
-        m.message_stats(s3).await.unwrap().authors,
-        ["hermes", "old"]
-    );
+        .await?;
+    assert_eq!(m.message_stats(s3).await?.authors, ["hermes", "old"]);
     m.delete_messages_before(Utc::now() - Duration::days(30))
-        .await
-        .unwrap();
-    let s3_after = m.message_stats(s3).await.unwrap();
+        .await?;
+    let s3_after = m.message_stats(s3).await?;
     assert_eq!(
         (s3_after.count, s3_after.authors.clone()),
         (1, vec!["hermes".to_string()])
     );
-    assert_eq!(m.message_stats_of(&[s3]).await.unwrap(), [s3_after]);
+    assert_eq!(m.message_stats_of(&[s3]).await?, [s3_after]);
 
     // The stream's deletion empties its stats; a new turn starts them again.
-    m.delete_session_messages(s1).await.unwrap();
-    assert_eq!(
-        m.message_stats_of(&[s1]).await.unwrap(),
-        [MessageStats::default()]
-    );
+    m.delete_session_messages(s1).await?;
+    assert_eq!(m.message_stats_of(&[s1]).await?, [MessageStats::default()]);
     m.append_messages(s1, vec![turn("e", Some("chief"))])
-        .await
-        .unwrap();
-    let again = m.message_stats(s1).await.unwrap();
+        .await?;
+    let again = m.message_stats(s1).await?;
     assert_eq!(
         (again.count, again.first_seq, again.authors.clone()),
         (1, Some(4), vec!["chief".to_string()])
     );
+    Ok(())
 }

@@ -105,8 +105,9 @@ impl Memory {
             };
         }
         // A new session reaches nothing yet (it joins a workspace only by a
-        // call that names it), nor does the instance's health.
-        if call.reaches_nothing() {
+        // call that names it), nor does the instance's health; a transfer
+        // job's read is held to the reach by the Transfer capability.
+        if call.reaches_nothing() || call.reads_transfers() {
             return Ok(());
         }
         if call.instance_wide() {

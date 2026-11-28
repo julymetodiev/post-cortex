@@ -7,6 +7,7 @@
 
 use crate::capabilities::transfer::tests::{export, import, of_adapter, preview_of, rocksdb};
 use crate::capabilities::transfer::*;
+use post_cortex_core::archive::ConflictKind;
 use post_cortex_core::core::document::{Document, DocumentData, DocumentDraft};
 use post_cortex_ports::conformance::{Adapter, at};
 use post_cortex_ports::storage::StoredWorkspace;
@@ -132,7 +133,7 @@ async fn documents_go_with_their_workspace_and_merge_by_history() {
         preview
             .conflicts
             .iter()
-            .any(|c| c.kind == "document" && c.id == id)
+            .any(|c| c.kind == ConflictKind::Document && c.id == id)
     );
     let kept = import(&ports, archive.clone(), &skip).await.unwrap();
     assert_eq!((kept.documents_imported, kept.documents_skipped), (0, 1));

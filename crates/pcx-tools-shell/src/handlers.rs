@@ -15,7 +15,7 @@ use post_cortex_proto::tools_shell::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::module::{self, Shared};
+use crate::module::Shared;
 use crate::tmux::Tmux;
 
 /// The module's RPCs over its sandbox.
@@ -49,7 +49,7 @@ impl ShellService for Handlers {
     async fn bash(&self, request: Request<BashRequest>) -> Result<Response<BashResponse>, Status> {
         let agent = Scope::of(&request)?.agent_author();
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let timeout = (request.timeout != 0).then_some(u64::from(request.timeout));
         let ran = started
@@ -70,7 +70,7 @@ impl ShellService for Handlers {
     ) -> Result<Response<TmuxSession>, Status> {
         let agent = Scope::of(&request)?.agent_author();
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let shell = started.shell(sandbox.as_ref(), agent.as_ref());
         let session = Tmux::new(&shell)
@@ -84,7 +84,7 @@ impl ShellService for Handlers {
         request: Request<TmuxReadRequest>,
     ) -> Result<Response<TmuxReadResponse>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let shell = started.shell(sandbox.as_ref(), None);
         let lines = (request.lines != 0).then_some(request.lines as usize);
@@ -101,7 +101,7 @@ impl ShellService for Handlers {
         request: Request<TmuxSendRequest>,
     ) -> Result<Response<TmuxSession>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let shell = started.shell(sandbox.as_ref(), None);
         Tmux::new(&shell)
@@ -120,7 +120,7 @@ impl ShellService for Handlers {
         &self,
         _request: Request<TmuxListRequest>,
     ) -> Result<Response<TmuxSessions>, Status> {
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let shell = started.shell(sandbox.as_ref(), None);
         let sessions = Tmux::new(&shell).list().await?;
@@ -141,7 +141,7 @@ impl ShellService for Handlers {
         request: Request<TmuxKillRequest>,
     ) -> Result<Response<TmuxSession>, Status> {
         let request = request.into_inner();
-        let started = module::started(&self.shared)?;
+        let started = self.shared.get()?;
         let sandbox = started.host.sandbox().await?;
         let shell = started.shell(sandbox.as_ref(), None);
         Tmux::new(&shell).kill(&request.session).await?;

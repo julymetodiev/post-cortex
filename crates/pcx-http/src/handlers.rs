@@ -14,7 +14,7 @@ use post_cortex_proto::http::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::module::{Shared, running};
+use crate::module::Shared;
 
 /// The service's handlers.
 pub struct Handlers {
@@ -46,7 +46,7 @@ impl Handlers {
     ) -> Result<Response<HttpResponse>, Status> {
         let scope = Scope::of(&request)?;
         let key = key(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let answered = running
             .service(&docs)
@@ -79,7 +79,7 @@ impl Http for Handlers {
         request: Request<ListConnectionsRequest>,
     ) -> Result<Response<ConnectionList>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         Ok(Response::new(running.service(&docs).connections()))
     }
@@ -89,7 +89,7 @@ impl Http for Handlers {
         request: Request<TestConnectionRequest>,
     ) -> Result<Response<Tested>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let tested = running
             .service(&docs)
@@ -103,7 +103,7 @@ impl Http for Handlers {
         request: Request<ListPresetsRequest>,
     ) -> Result<Response<PresetList>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let listed = running
             .service(&docs)
@@ -117,7 +117,7 @@ impl Http for Handlers {
         request: Request<GetPresetRequest>,
     ) -> Result<Response<PresetRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let preset = running
             .service(&docs)
@@ -131,7 +131,7 @@ impl Http for Handlers {
         request: Request<SavePresetRequest>,
     ) -> Result<Response<PresetRecord>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let saved = running
             .service(&docs)
@@ -145,7 +145,7 @@ impl Http for Handlers {
         request: Request<ListLogRequest>,
     ) -> Result<Response<LogPage>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let page = running
             .service(&docs)
@@ -159,7 +159,7 @@ impl Http for Handlers {
         request: Request<DeletePresetRequest>,
     ) -> Result<Response<Deleted>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let docs = running.docs(&scope);
         let asked = request.get_ref();
         let deleted = running

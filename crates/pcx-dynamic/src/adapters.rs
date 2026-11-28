@@ -77,9 +77,7 @@ impl HostPorts {
     }
 
     fn request<T>(&self, author: &str, message: T) -> Result<tonic::Request<T>, ModuleError> {
-        let mut request = tonic::Request::new(message);
-        self.own(author).to_metadata(request.metadata_mut())?;
-        Ok(request)
+        self.own(author).request(message)
     }
 }
 

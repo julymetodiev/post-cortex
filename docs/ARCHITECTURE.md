@@ -144,11 +144,32 @@ Rules that hold in every layer:
 
 Published crate names stay (`post-cortex-*` are on crates.io). Every crate names its layer.
 
+**The release version is the binaries'** (owner 2026-11-25: a patch bump compiled all ~60
+crates again, since a package's version is part of the hash of everything built on it). The
+release version is `pcx-release`'s own version, in its manifest, never the workspace's (any change
+of the workspace's `Cargo.toml`, a comment too, compiles every crate: measured 2026-11-25); every
+other package has a version of its own that changes only when it is published to crates.io.
+A bump is `pcx-release`'s version and `post-cortex-daemon`'s requirement on it (13 s of clippy
+against 96 s and 53 crates, measured 2026-11-25). `pcx-release` is the one place the release
+version is read (`pcx_release::VERSION`), and only a binary's `main`
+reads it (`post-cortex-daemon`: `pcx` and the process of each module; `pcx-cloud`): a library
+never uses `env!("CARGO_PKG_VERSION")`, it takes the version as a value from the binary that
+runs it (a module's constructor, the daemon's start, the archive's writer), so a bump compiles
+`pcx-release` and the binaries only. The same holds for the commit (`pcx_release::COMMIT`,
+`Health.commit`). A module's `Manifest.version` is the release it was built
+in for a module of this workspace; a dynamic module's is its own. The version is this
+repository's, public: it changes with a change here, never for one of a host built on it (the
+hosted cloud has a release version of its own, by the same rule, and names both). Enforced by
+`scripts/check-architecture.sh` (`release_version`: no package takes `version.workspace`,
+`env!("CARGO_PKG_VERSION")` only there, `pcx_release` only in a binary's `main` and only
+`post-cortex-daemon` depending on it).
+
 | Crate | Layer | Owns |
 |---|---|---|
 | `pcx-module-api` | API | the `Module` trait and the host handle `ModuleHost`, the clients and servers of the slots (models, context engine, turns, sandbox), views, a Rust process module's `serve` (a `Module` as the core's `Process`); re-exports `pcx-module-core`; no dependency on a memory crate |
 | `pcx-module-core` | API | a module process's core, shared by Rust process modules and the bindings: errors, `Scope`, tool declarations, settings and secrets rules, the tools of a manifest, the bus, the callback socket, the `pcx.module.v1` server of a `Process`, the bindings' inverted control (`handoff`) ([`modules/dynamic.md`](modules/dynamic.md)) |
 | `pcx-module-py`, `pcx-module-node` | binding | the core for Python (PyO3, `bindings/python`, package `pcx-module`) and for Deno and Node (napi-rs, `bindings/ts`, package `@post-cortex/module`); only bytes and plain values cross |
+| `pcx-release` | build | the release version and commit (`VERSION`, `COMMIT`), read only by binaries (above) |
 | `pcx-bindings-tests` | test | the bindings end to end: the greet example and a fixture in Python and TypeScript, run by the real host (`scripts/test-bindings.sh`) |
 | `pcx-host` | host | registry and slots, per-call policy (deadlines, fail-open/closed, panic capture, concurrency), routing and reach (`uses`, grants, persons), events and the organisation's bus, the process runner, per-module health; its ports (`Settings`, `EventStore`) |
 | `pcx-sandbox` | adapter | a module's files beneath its roots (cap-std) and processes under the OS sandbox (Seatbelt, Landlock and seccomp) |
@@ -162,10 +183,11 @@ Published crate names stay (`post-cortex-*` are on crates.io). Every crate names
 | `post-cortex-ports` | ports | memory's port traits (storage per capability, the bus's `EventLog` and `EventCursors`, `SearchIndex`, `ArchiveCodec`, embeddings, rerankers, clock), `PortError`, the conformance suites |
 | `post-cortex-storage` | adapters | RocksDB and SurrealDB adapters of the storage ports, their rows and migrations; the `ArchiveCodec` adapter; `Connection`, a SurrealDB connection replaced when it stops answering (the SDK never checks its pings: a connection whose packets are lost hung every call, 2026-11-08), which the cloud's control plane and provisioner use too |
 | `post-cortex-embeddings` | adapters | the embedding engine, rerankers and the in-memory `SearchIndex` (vector arena, BM25) |
-| `post-cortex-blobs` | adapter | `BlobStore` over S3 |
+| `post-cortex-blobs` | adapter | `BlobStore` over S3; `TransferStore` over an object store (S3, a local directory; `docs/memory.md`, transfer jobs) |
 | `post-cortex-memory` | capabilities + module | the memory capability services, their runtime state, and `MemoryModule` with its tools and the operation table |
 | `post-cortex-transport` | adapters in | MCP (rmcp) over the host's tools; gRPC (`pcx.v1`, `pcx.views.v1`) and REST handlers; the browser layer (gRPC-Web, CORS) and transfer; the webhooks' HTTP route |
-| `post-cortex-daemon` | composition | the `pcx` binary: config, which adapters and modules run with which grants, the routes; `compose`, the public composition every hosted tenant reuses |
+| `post-cortex-compose` | composition | config, which adapters and modules run with which grants, the routes, the daemon's start and its tunnel; `compose`, the public composition every hosted tenant reuses; the build it names comes from its binary |
+| `post-cortex-daemon` | binary | every binary of this workspace with the release version (above): `pcx` (the daemon, its client and admin commands, `cargo install post-cortex-daemon`) and the process of each module (`pcx-board`, `pcx-workflow`, ...), its `main` building the module with the release version |
 | `post-cortex-cli` | client | profiles, login, coding-agent setup and hooks, the stdio MCP bridge, `pcx connect`; talks to a daemon or the cloud over the public APIs only |
 | `post-cortex-proto` | API | every wire schema: `pcx.v1`, `pcx.views.v1`, `pcx.blocks.v1` (a message's blocks, shared by memory's API and the module protocol, so a memory client never carries `pcx.module.v1`), `pcx.module.v1`, `pcx.tunnel.v1`, and each module's package |
 | `post-cortex` | facade | re-exports for library users |

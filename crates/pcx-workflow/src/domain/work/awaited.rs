@@ -9,10 +9,11 @@ use pcx_expr::{Expression, Value as Expr, Values};
 use post_cortex_proto::workflow::{Block, EventTrigger, Failure, block::Kind, wait};
 
 use crate::domain::Catalog;
+use crate::domain::data::gave;
 use crate::domain::flow::Vars;
 use crate::domain::retry::failure;
 use crate::domain::run::Plan;
-use crate::domain::work::{expression, not};
+use crate::domain::work::expression;
 
 /// The bus's event message.
 const BUS_EVENT: &str = "pcx.module.v1.BusEvent";
@@ -64,7 +65,7 @@ impl Filter {
         values.insert("event".into(), event);
         match self.expr.value(&values).map_err(expression)? {
             Expr::Bool(holds) => Ok(holds),
-            other => Err(not(&other, "bool")),
+            other => Err(gave(&other, "bool")),
         }
     }
 }

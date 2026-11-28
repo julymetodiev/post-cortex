@@ -30,23 +30,25 @@ impl Service<'_> {
         shipped.sort_by(|a, b| (&a.0, &a.1.name).cmp(&(&b.0, &b.1.name)));
         let mut listed = Vec::with_capacity(shipped.len());
         for (module, template) in shipped {
-            let installed = self
-                .workflows
-                .named(&template.name)
-                .await?
-                .map(|kept| kept.data.name)
-                .unwrap_or_default();
+            let kept = self.workflows.named(&template.name).await?;
+            let origin = kept.as_ref().and_then(|k| k.data.origin.clone());
             listed.push(TemplateEntry {
+                installed: kept.map(|k| k.data.name).unwrap_or_default(),
+                outdated: origin
+                    .as_ref()
+                    .is_some_and(|o| template::outdated(o, &template)),
+                values: origin.map(|o| o.values).unwrap_or_default(),
                 module,
                 template: Some(template),
-                installed,
             });
         }
         Ok(listed)
     }
 
     /// The workflow template `name` of `module` makes with `values`, for
-    /// `scope`'s author; not kept.
+    /// `scope`'s author, its origin naming them; not kept. To update the
+    /// installed one (`installed`), a parameter left out takes its value
+    /// first.
     ///
     /// # Errors
     /// `NotFound` when no module `scope` reaches ships it;
@@ -57,6 +59,7 @@ impl Service<'_> {
         module: &str,
         name: &str,
         values: &HashMap<String, String>,
+        installed: Option<&Workflow>,
     ) -> Result<Workflow, ModuleError> {
         let (_, shipped) = self
             .tools
@@ -71,6 +74,10 @@ impl Service<'_> {
                 )
                 .with_field("template")
             })?;
-        template::installed(&shipped, values).map_err(|r| refused(&r))
+        let values = match installed.and_then(|w| w.origin.as_ref()) {
+            Some(origin) => template::updating(origin, &shipped, values),
+            None => values.clone(),
+        };
+        template::installed(module, &shipped, &values).map_err(|r| refused(&r))
     }
 }

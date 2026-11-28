@@ -43,14 +43,9 @@ pub trait FreshnessStore: Send + Sync {
     /// Register or update a source reference for an entry
     async fn register_source(&self, session_id: Uuid, reference: SourceReference) -> Result<()>;
 
-    /// Check if an entry's stored hash matches the provided hash.
-    /// When the stored entry has a FunctionScope with ast_hash, compares that
-    /// instead of the file-level hash (semantic freshness).
-    async fn check_freshness(&self, entry_id: &str, file_hash: &[u8]) -> Result<FreshnessEntry>;
-
-    /// Semantic freshness check: when both the stored reference (a function
-    /// scope) and the caller have an AST hash, they are compared instead of
-    /// the file hashes.
+    /// Whether an entry's stored hash matches `file_hash`: when both the
+    /// stored reference (a function scope) and the caller have an AST hash,
+    /// they are compared instead of the file hashes (semantic freshness).
     async fn check_freshness_semantic(
         &self,
         entry_id: &str,

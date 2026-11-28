@@ -16,7 +16,7 @@ use pcx_approval::Place;
 use pcx_module_api::{ModuleError, ModuleErrorKind, Scope};
 use post_cortex_proto::board::{DecisionApproved, DecisionDeclined, DecisionRecord, TaskRecord};
 use post_cortex_proto::module::BusEvent;
-use post_cortex_proto::workflow::Workflow;
+use post_cortex_proto::workflow::{TemplateOrigin, Workflow};
 use tokio_util::sync::CancellationToken;
 
 use crate::domain::grants;
@@ -44,6 +44,18 @@ impl Engine {
         workflows: &dyn Workflows,
         workflow: &Workflow,
     ) -> Result<Kept<Workflow>, ModuleError> {
+        self.create_from(scope, workflows, workflow, None).await
+    }
+
+    /// [`Engine::create`] of `workflow` installed from the template
+    /// `origin` names (none: written by its author, with no origin).
+    async fn create_from(
+        &self,
+        scope: &Scope,
+        workflows: &dyn Workflows,
+        workflow: &Workflow,
+        origin: Option<TemplateOrigin>,
+    ) -> Result<Kept<Workflow>, ModuleError> {
         if self.approvals(true).await?.is_none() {
             return Err(ModuleError::new(
                 ModuleErrorKind::FailedPrecondition,
@@ -52,7 +64,8 @@ impl Engine {
             .with_field("board"));
         }
         self.ready(workflow).await?;
-        let written = grants::kept(workflow.clone(), None);
+        let mut written = grants::kept(workflow.clone(), None);
+        written.origin = origin;
         let kept = Service::new(workflows, self.ports.tools.as_ref())
             .create(scope, &written)
             .await?;
@@ -91,22 +104,57 @@ impl Engine {
     }
 
     /// The workflow template `name` of `module` makes with `values`, kept
-    /// in `workflows` as [`Engine::create`] keeps a new one.
+    /// in `workflows` as [`Engine::create`] keeps a new one; on `update`,
+    /// the workflow installed from it changed to it as [`Engine::update`]
+    /// changes one (a parameter left out takes the installed one's value).
     ///
     /// # Errors
-    /// The service's (no such template, values it refuses); `create`'s.
+    /// The service's (no such template, values it refuses); on `update`,
+    /// `NotFound` when no workflow is installed from it; `create`'s or
+    /// `update`'s.
     pub async fn install(
         &self,
         scope: &Scope,
         workflows: &dyn Workflows,
-        module: &str,
-        name: &str,
+        template: (&str, &str),
         values: &HashMap<String, String>,
+        update: bool,
     ) -> Result<Kept<Workflow>, ModuleError> {
-        let workflow = Service::new(workflows, self.ports.tools.as_ref())
-            .template(scope, module, name, values)
+        let (module, name) = template;
+        let installed = if update {
+            Some(workflows.named(name).await?.ok_or_else(|| {
+                ModuleError::new(
+                    ModuleErrorKind::NotFound,
+                    format!("no workflow is installed from template {name}: install it"),
+                )
+                .with_field("template")
+            })?)
+        } else {
+            None
+        };
+        let mut workflow = Service::new(workflows, self.ports.tools.as_ref())
+            .template(
+                scope,
+                module,
+                name,
+                values,
+                installed.as_ref().map(|k| &k.data),
+            )
             .await?;
-        self.create(scope, workflows, &workflow).await
+        let origin = workflow.origin.take();
+        match installed {
+            Some(kept) => {
+                self.update_from(
+                    scope,
+                    workflows,
+                    (&kept.id, kept.version),
+                    &workflow,
+                    origin,
+                )
+                .await
+            }
+            None => self.create_from(scope, workflows, &workflow, origin).await,
+        }
     }
 
     /// Workflow `id` changed to `workflow` from `version` in `workflows`,
@@ -124,13 +172,30 @@ impl Engine {
         version: u64,
         workflow: &Workflow,
     ) -> Result<Kept<Workflow>, ModuleError> {
+        self.update_from(scope, workflows, (id, version), workflow, None)
+            .await
+    }
+
+    /// [`Engine::update`] of workflow `at` (its id and the version read)
+    /// to `workflow`, installed from the template `origin` names (none: its
+    /// author's change, which keeps the origin it had).
+    async fn update_from(
+        &self,
+        scope: &Scope,
+        workflows: &dyn Workflows,
+        at: (&str, u64),
+        workflow: &Workflow,
+        origin: Option<TemplateOrigin>,
+    ) -> Result<Kept<Workflow>, ModuleError> {
+        let (id, version) = at;
         let previous = workflows.at(id, version).await?.ok_or_else(|| {
             ModuleError::new(
                 ModuleErrorKind::NotFound,
                 format!("no workflow {id} at version {version}"),
             )
         })?;
-        let written = grants::kept(workflow.clone(), Some(&previous.data));
+        let mut written = grants::kept(workflow.clone(), Some(&previous.data));
+        written.origin = origin.or(previous.data.origin);
         let kept = Service::new(workflows, self.ports.tools.as_ref())
             .update(scope, id, version, &written)
             .await?;

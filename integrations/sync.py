@@ -6,7 +6,8 @@ cannot include_str! files outside the crate):
 
     crates/post-cortex-cli/templates/   hook scripts, settings.json,
                                                    skill, clients/AGENTS.md
-    Cargo.toml [workspace.package] version          every package version
+    crates/pcx-release/Cargo.toml version           every package version (the
+                                                   release's, ARCHITECTURE section 3)
 
 Two files outside the templates are sources too: the icon
 (integrations/claude-code/.claude-plugin/icon.png) and the plugin launcher
@@ -105,9 +106,10 @@ NO_HOOKS_NOTE = (
 )
 
 
-def workspace_version():
-    text = (REPO / "Cargo.toml").read_text(encoding="utf-8")
-    section = text.split("[workspace.package]", 1)[1].split("\n[", 1)[0]
+def release_version():
+    """The release version: pcx-release's own (docs/ARCHITECTURE.md section 3)."""
+    text = (REPO / "crates" / "pcx-release" / "Cargo.toml").read_text(encoding="utf-8")
+    section = text.split("[package]", 1)[1].split("\n[", 1)[0]
     return re.search(r'^version\s*=\s*"([^"]+)"', section, re.M).group(1)
 
 
@@ -122,7 +124,7 @@ def dump(value):
 def with_version(path, update=None):
     """A hand-written JSON manifest with the workspace version set in it."""
     manifest = json.loads(text_of(path))
-    manifest["version"] = workspace_version()
+    manifest["version"] = release_version()
     if update:
         update(manifest)
     return dump(manifest)
@@ -239,7 +241,7 @@ def gemini_files():
 def registry_files():
     def packages(server):
         for package in server.get("packages", []):
-            package["version"] = workspace_version()
+            package["version"] = release_version()
         if len(server.get("description", "")) > 100:
             raise SystemExit("mcp-registry/server.json: description over 100 characters")
 

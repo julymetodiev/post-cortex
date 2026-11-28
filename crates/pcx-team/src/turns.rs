@@ -12,7 +12,7 @@ use pcx_module_api::{ModuleError, ModuleErrorKind, Scope};
 use tokio::sync::mpsc;
 
 use crate::adapters::HostWorld;
-use crate::module::{self, Shared};
+use crate::module::Shared;
 use crate::work::Worker;
 
 /// The team's turns.
@@ -51,7 +51,7 @@ impl Turns for TeamTurns {
             .workspace_id
             .as_deref()
             .ok_or_else(|| invalid("a turn of a member runs in a workspace"))?;
-        let running = module::running(&self.shared)?;
+        let running = self.shared.get()?;
         let turns = running.host.turns().await?;
         let world = HostWorld::new(running.channel.clone(), scope, workspace);
         let docs = HostDocuments::new(running.channel.clone(), scope, workspace);

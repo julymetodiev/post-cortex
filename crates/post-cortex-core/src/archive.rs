@@ -22,12 +22,21 @@ use crate::core::message::Message;
 use crate::session::active_session::StoredSession;
 use crate::workspace::SessionRole;
 
+mod job;
 mod part;
+mod preview;
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;
 
+pub use job::{
+    ExportFile, ExportSummary, ImportReport, Progress, StagedImport, TransferJob, TransferKind,
+    TransferOutcome, TransferState,
+};
 pub use part::{
     ArchiveHeader, ArchivePart, ArchiveSection, ArchiveSize, card_histories, card_scopes,
+};
+pub use preview::{
+    CardHead, CardHeads, ConflictKind, ConflictResolution, ImportConflict, ImportPreview,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use test_support::ExportData;
@@ -267,7 +276,8 @@ pub struct ExportedEmbedding {
 }
 
 /// What an export covers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ExportScope {
     /// Everything: all sessions and workspaces.
     All,
@@ -275,6 +285,26 @@ pub enum ExportScope {
     Sessions(Vec<Uuid>),
     /// One workspace and its member sessions.
     Workspace(Uuid),
+}
+
+impl ExportScope {
+    /// The scope of an archive of `export_type`.
+    pub fn of(export_type: &ExportType) -> Self {
+        match export_type {
+            ExportType::Full => Self::All,
+            ExportType::SelectiveSessions { session_ids } => Self::Sessions(session_ids.clone()),
+            ExportType::SelectiveWorkspace { workspace_id } => Self::Workspace(*workspace_id),
+        }
+    }
+
+    /// `all`, `session` or `workspace`, as an export request names it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Sessions(_) => "session",
+            Self::Workspace(_) => "workspace",
+        }
+    }
 }
 
 /// Options for export operation
@@ -330,7 +360,7 @@ pub struct ImportOptions {
 }
 
 /// Result of an import operation
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportResult {
     /// Number of sessions successfully imported.
     pub sessions_imported: usize,

@@ -1,6 +1,6 @@
 [package]
 name = "pcx-webhooks"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "webhooks", "alertmanager", "board"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-webhooks"
 
-[[bin]]
-name = "pcx-webhooks"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true
@@ -23,7 +20,6 @@ tonic.workspace = true
 async-trait.workspace = true
 # Alertmanager's JSON, decoded by its mirror messages' proto3 JSON mapping.
 serde_json.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 prost.workspace = true
 parking_lot.workspace = true

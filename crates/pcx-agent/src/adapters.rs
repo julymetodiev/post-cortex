@@ -16,7 +16,6 @@ use pcx_module_api::{
 use post_cortex_proto::pb::post_cortex_client::PostCortexClient;
 use post_cortex_proto::pb::{AppendMessagesRequest, CapturedMessage, ListMessagesRequest};
 use serde_json::Value;
-use tonic::Request;
 
 use crate::domain::Turn;
 use crate::ports::{Hooks, ToolAnswer, Tools, Transcript};
@@ -51,13 +50,6 @@ impl<'a> HostPorts<'a> {
             workspace,
             listed: Mutex::new(Vec::new()),
         }
-    }
-
-    /// `message` as a request in the turn's scope.
-    fn request<T>(&self, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        self.scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
     }
 }
 
@@ -98,7 +90,7 @@ impl Transcript for HostPorts<'_> {
         let mut from = 0;
         loop {
             let page = client
-                .list_messages(self.request(ListMessagesRequest {
+                .list_messages(self.scope.request(ListMessagesRequest {
                     session_id: session.to_string(),
                     from,
                     limit: PAGE,
@@ -155,7 +147,7 @@ impl Transcript for HostPorts<'_> {
             })
             .collect::<Result<Vec<_>, ModuleError>>()?;
         PostCortexClient::new(self.channel.clone())
-            .append_messages(self.request(AppendMessagesRequest {
+            .append_messages(self.scope.request(AppendMessagesRequest {
                 session_id: session.to_string(),
                 messages,
             })?)

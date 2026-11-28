@@ -5,7 +5,170 @@ All notable changes to Post-Cortex will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.12] - 2026-11-29
+
+### Fixed
+
+- **Exports and imports run in the order they were started.** Since 0.7.10 each job took its
+  place in the queue from a task of its own, after its record was written, so jobs started one
+  after another could run in another order. A job is queued where it is started; the worker waits
+  for its record before it runs it.
+
+### Changed
+
+- **Every dependency at its latest release again**: rmcp 3.12.0, zip 9.9.0, sha2 0.11.2, blake3
+  1.8.8, croner 5.0.1, zerocopy 0.8.66, ahash 0.8.15, geo-types 0.7.21 and their kin; for the
+  plugins' builds and tests @kilocode/plugin 7.8.40, openclaw 2026.11.11,
+  @earendil-works/pi-coding-agent 1.7.0, and @types/node 26.6.11 in the TypeScript SDK.
+
+## [0.7.11] - 2026-11-28
+
+### Fixed
+
+- **A mail's `Message-ID` is at the sender's domain.** The SMTP transport left the id to the
+  mail library, which ends it with the sending host's name: in a jail or a container that is no
+  domain (`@<jail name>.<host>`), which spam filters count against a message, and it named the
+  machine to every recipient. It is now `<unique id@domain of from>`.
+
+## [0.7.10] - 2026-11-27
+
+### Fixed
+
+- **A started export or import always runs.** It is kept and queued apart from the call that
+  started it: a call that went away while the job was written left it queued forever, never run,
+  and kept its instance from being drained.
+- **Export pressed again is the same export.** Starting an export of the scope a queued or running
+  export of the same person covers answers that job instead of queuing another.
+
+## [0.7.9] - 2026-11-27
+
+### Changed
+
+- **Every export and import is a job.** It runs on the instance, one at a time, to its end
+  whatever happens to the call that started it: `StartExport`, `StageImport`, `StartImport`,
+  `GetTransfer`, `ListTransfers`, `ReadExport` (and their browser routes). A done export is kept
+  24 hours and read as often as asked; an uploaded archive is kept an hour with its preview.
+  `Export` and `Import` stay for streaming clients over the same jobs. A call limited to some
+  workspaces sees only their jobs. The jobs and their files are in a `TransferStore` (the daemon's
+  `<data_dir>/transfers`, or S3).
+
+## [0.7.8] - 2026-11-26
+
+### Fixed
+
+- **An idle host asks its database far less.** A module following events is woken by each
+  publish and otherwise reads again every 60 s, not every 5 s: on a cloud those reads were
+  most of its queries while nobody used it.
+
+## [0.7.7] - 2026-11-26
+
+### Changed
+
+- **A board's tasks are listed faster.** Listing a board's tasks reads its tasks, comments
+  and decisions at once instead of one after another, as does a task's discussion.
+
+## [0.7.6] - 2026-11-25
+
+### Fixed
+
+- **Telegram's buttons decide after a restart.** A button carries its decision's id, not a
+  number of the module's run, so a press of a message sent before a restart still decides.
+  A press is answered short ("Approved." or "Declined.") and its note is held to the Bot API's
+  200 characters: a longer one was refused and the presser saw nothing.
+- **A workflow's model step is asked again.** An answer that does not call the step's tool is
+  retried as the step says, instead of failing the whole run.
+- **A scheduled job a newer cron parser refuses** is logged and never due, and holds no other
+  job; `job_list` lists it without a next time.
+
+### Changed
+
+- **The release version is the binaries'.** `pcx-release` holds the version and the commit;
+  `post-cortex-daemon` is the binaries' package (`cargo install post-cortex-daemon` is
+  unchanged) and its library is the new `post-cortex-compose`. A release's bump compiles
+  `pcx-release` and the binaries only.
+- **Modules** keep their running state in one type of the module API (`Slot`).
+- **Dependencies** at their latest (croner 5, the JS, TypeScript and Python locks). The
+  Dockerfile builds `pcx` as the release does.
+
+## [0.7.5] - 2026-11-21
+
+### Fixed
+
+- **Telegram reads the decisions it sends at a start itself.** It listed them with the board's
+  `ListDecisions`, which only a person may call: the host refused the module (seen on
+  staging 0.7.4), and nothing that waited was sent. It reads the board's decision documents
+  and asks the board of each whether it waits, as for a decision just written.
+
+## [0.7.4] - 2026-11-21
+
+### Fixed
+
+- **Telegram sends the decisions that waited before a restart.** At its start the module asked
+  memory for the workspaces once, before the host had memory serving, and gave up: what waited
+  for a person was never sent. It asks again every 10 seconds until memory answers, as the
+  board does when it fills in its comments' boards; both use the SDK's `when_answered`.
+
+### Changed
+
+- **Builds.** Production's release profile is thin LTO, defined in `Cargo.toml` only
+  (`.cargo/config.toml` made it fat LTO, whose link ran on one core). A `staging` profile
+  builds without LTO, with parallel codegen and incrementally, for the staging release.
+
+## [0.7.3] - 2026-11-21
+
+### Added
+
+- **A workflow's run history and the runs going on, page after page.** `ListRuns`
+  (`workflow_runs`) lists the runs of every workflow when it names none, only those in one
+  `status` (read by it, as a run's workflow is), and the page after the run `before`;
+  `RunList.more` says whether more follow. Before, only a workflow's 50 newest could be read,
+  so a run that waited behind newer ones was in no list (task 4d7ecfd5).
+- **A setting that names a person is checked when it is saved.** `pcx.module.v1.Setting.person`:
+  a string that must be one of the persons of the configuration's `PersonGrant`, refused by
+  the one check of a configuration (the cloud's save too) and offered as a choice by the
+  app's form. Telegram's People use it, and a chat's name is the key of its list, so a
+  name typed twice is refused at save too, not when the module starts.
+- **Telegram: what waits is sent when it starts, and an empty approvals chat says so.** At
+  start (its settings changed too) every decision that waits for a person is sent; with no
+  approvals chat, a waiting decision makes the module report its problem.
+- **Telegram: after Edit or Decline, the next message of who pressed answers.** A reply is
+  no longer needed, and the question says so.
+- **Telegram: a workflow's approval reads as its question.** A decision a workflow's run asks
+  (`Decision.run`, set by the engine; refused from any other caller) is its question whole
+  and one line naming the run, linked in the app with the new setting `app_url`; "Not
+  approved by the policy" is left out when only a person approves.
+- **Workflow templates: an optional parameter** (`TemplateParameter.optional`) may be empty,
+  and **an installed workflow takes a newer template**: it keeps its origin
+  (`Workflow.origin`), `ListTemplates` says it is outdated, and `InstallTemplate` with
+  `update` makes it a new version with the same values; grants past what was approved are
+  asked again.
+
+- **Module API: one builder for what every module wrote itself.** `Scope::request` (a gRPC
+  request in a scope), `request_scope` (a request's scope), `rpc`, `rpcs` and `rpc_path` (a
+  manifest's RPCs as `(method, tool, Visibility, Effect)`), `document_kind`,
+  `view::build::column`, `digest::sha256`; `Module::on_event` and `Module::resource` have
+  defaults (nothing, and `NotFound`).
+
+### Changed
+
+- **`FreshnessStore::check_freshness` is gone**; `check_freshness_semantic(entry, hash, None,
+  None)` is the same check. `post_cortex_ports::storage::Backend` names a backend that
+  serves every capability port (`Stores::of` takes one).
+- **The LAW's rule 1 is checked by clippy.** `unwrap_used`, `expect_used`,
+  `let_underscore_must_use`, `unused_result_ok`, `dbg_macro` and `todo` are denied in the
+  workspace (tests may unwrap); the conformance suites return `Case` instead of
+  unwrapping, and `scripts/check-architecture.sh` drops the grep rules clippy replaces.
+
+### Fixed
+
+- **A board's listing reads its own board's comments and decisions, not the workspace's.**
+  `Comment.board` and `Decision.board` name their task's board, and `ListTasks` and a task's
+  thread read by it, so a listing no longer grows with every other board's discussion; the
+  ones stored before get their board once, when the board module starts.
+- **A step's output kept as a blob (over 48 KiB) is read by the blocks after it.** The run
+  recorded the step without its output, so the next block failed with `field not found`.
+
+## [0.7.2] - 2026-11-20
 
 ### Security
 
@@ -15,13 +178,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   heapless's `BinaryHeap`, which none of them names. `SECURITY.md` lists every accepted
   advisory with its reason.
 
+### Added
+
+- **Edit or decline with a reason before a text goes out.** A person who approves a
+  decision may amend what it decided (`DecisionRequest.amended`, kept as
+  `Decision.amended` and carried by `board.decision_approved`); a refusal's reason travels
+  with `board.decision_declined` (`DecisionDeclined.note`). A workflow's `approval` gives
+  `steps.<id>.amended`, and a declined one fails with "declined by <person>: <why>", so an
+  `error` edge drafts again with the reason. Telegram's approvals have three buttons:
+  Approve, Edit and Decline; Edit and Decline ask the person who pressed for a reply (the
+  corrected text, or why; `-` for no reason). The app's Approvals page and a task's
+  discussion offer Edit and a reason to decline.
+- **Telegram in the cloud.** The module is also a module process (`pcx-telegram`, as
+  `pcx-discord`), so an organisation in the cloud connects its own bot. Until now only a
+  local daemon had Telegram, built in.
+
 ### Changed
 
-- Every dependency at its latest release again: `bstr` 1.14.0, `pin-project` 1.2.0,
-  `pin-project-lite` 0.2.18, `rand_pcg` 0.10.3, `smallvec` 1.16.6, `zip` 9.7.3; the
-  TypeScript SDK's `ts-proto` 2.23.2; the Python
-  SDK's `librt` 0.17.0; the DeepSeek Harness plugin is built and tested against
-  `dsh` 0.2.2-rc.5.
+- Every dependency at its latest release again: `bstr` 1.14.0, `cc` 1.11.3, `clap` 4.6.9,
+  `pin-project` 1.2.0, `pin-project-lite` 0.2.18, `rand_pcg` 0.10.3, `serde_with` 3.25.0,
+  `smallvec` 1.16.6, `zip` 9.8.1; the TypeScript SDK's `ts-proto` 2.23.4; the Python SDK's
+  `librt` 0.17.0 and `exceptiongroup` 1.3.2; the Kilo plugin against `@kilocode/plugin`
+  7.8.32, the Pi extension against `@earendil-works/pi-coding-agent` 1.6.0; the DeepSeek
+  Harness plugin is built and tested against `dsh` 0.2.2-rc.5. `model2vec-rs` stays at 0.4
+  until its 0.5 is checked against stored vectors (`scripts/deps-exceptions.txt`).
 
 ### Fixed
 

@@ -4,7 +4,7 @@
 //! The running daemon's gRPC API (`pcx.v1`), for the admin commands: while
 //! the daemon runs they go through it, and run offline otherwise.
 
-use post_cortex_daemon::daemon::DaemonConfig;
+use post_cortex_compose::daemon::DaemonConfig;
 use post_cortex_proto::pb::post_cortex_client::PostCortexClient;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::Interceptor;

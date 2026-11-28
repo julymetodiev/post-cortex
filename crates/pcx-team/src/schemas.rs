@@ -10,28 +10,19 @@ use prost::Name;
 use crate::autonomy::Autonomy;
 use crate::domain::{Agent, Kind, Team, Work};
 
-/// The message of `kind`'s data and its title field.
-fn message(kind: Kind) -> (String, &'static str) {
-    match kind {
+/// `kind` as the manifest declares it: its data's message and its title
+/// field.
+fn declared(kind: Kind) -> DocumentKind {
+    let (r#type, title_field) = match kind {
         Kind::Team => (Team::full_name(), "name"),
         Kind::Agent => (Agent::full_name(), "name"),
         Kind::Autonomy => (Autonomy::full_name(), "team"),
         Kind::Work => (Work::full_name(), "agent"),
-    }
+    };
+    pcx_module_api::document_kind(kind.name(), title_field, None, r#type)
 }
 
 /// Every kind, as the manifest declares it.
 pub fn document_kinds() -> Vec<DocumentKind> {
-    Kind::ALL
-        .iter()
-        .map(|kind| {
-            let (r#type, title_field) = message(*kind);
-            DocumentKind {
-                name: kind.name().to_string(),
-                title_field: title_field.to_string(),
-                searchable: None,
-                r#type,
-            }
-        })
-        .collect()
+    Kind::ALL.map(declared).to_vec()
 }

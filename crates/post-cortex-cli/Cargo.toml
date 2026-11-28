@@ -1,6 +1,6 @@
 [package]
 name = "post-cortex-cli"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -30,7 +30,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-sha2.workspace = true
+pcx-module-core.workspace = true
 regex.workspace = true
 
 [target.'cfg(unix)'.dependencies]

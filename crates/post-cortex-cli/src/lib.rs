@@ -31,11 +31,11 @@ pub use stdio_proxy::{ensure_daemon_running, is_daemon_running, run_stdio_proxy}
 use cli::ClientCommand;
 
 /// Run a client command against `local` (the daemon `daemon.toml` names)
-/// or the backend profile it chooses.
+/// or the backend profile it chooses, from the `pcx` of release `version`.
 ///
 /// # Errors
 /// What the command reports.
-pub async fn run(command: ClientCommand, local: &Local) -> Result<(), String> {
+pub async fn run(command: ClientCommand, local: &Local, version: &str) -> Result<(), String> {
     match command {
         ClientCommand::Setup {
             project,
@@ -122,7 +122,7 @@ pub async fn run(command: ClientCommand, local: &Local) -> Result<(), String> {
             name,
             runner,
             off,
-        } => connect::run(cloud, name, runner, off, local).await,
+        } => connect::run(cloud, name, runner, off, local, version).await,
         ClientCommand::Logout { profile } => {
             profiles::logout(&profiles::Store::open(local)?, profile)
         }

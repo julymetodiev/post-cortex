@@ -14,8 +14,8 @@
 use std::sync::Arc;
 
 use pcx_host::Host;
-use post_cortex_daemon::compose::{self, Access, Models, OpenedStorage, StorageConfig};
-use post_cortex_daemon::daemon::DaemonConfig;
+use post_cortex_compose::compose::{self, Access, Models, OpenedStorage, StorageConfig};
+use post_cortex_compose::daemon::DaemonConfig;
 use post_cortex_memory::{Memory, SystemConfig};
 
 use crate::daemon_ops;
@@ -77,10 +77,14 @@ pub async fn offline_memory(
         ..SystemConfig::default()
     };
     let memory = Arc::new(
-        // Offline commands keep no blobs: none of them deletes a workspace.
-        Memory::over_ports(compose::ports(storage, &models, None)?, system)
-            .await
-            .map_err(|e| format!("Failed to initialize: {e}"))?,
+        // Offline commands keep no blobs (none of them deletes a workspace)
+        // and run no transfer job (they call Transfer directly).
+        Memory::over_ports(
+            compose::ports(storage, &models, None, compose::transient_transfers())?,
+            system,
+        )
+        .await
+        .map_err(|e| format!("Failed to initialize: {e}"))?,
     );
     offline(memory).await
 }
@@ -90,13 +94,17 @@ pub async fn offline_memory(
 /// # Errors
 /// The host refused the memory module.
 pub async fn offline(memory: Arc<Memory>) -> Result<Offline, String> {
-    let host = compose::host(&compose::Modules::memory(Arc::clone(&memory))?)
-        .await
-        .map_err(|e| e.to_string())?;
+    let host = compose::host(&compose::Modules::memory(
+        Arc::clone(&memory),
+        crate::BUILD,
+    )?)
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(Offline { memory, host })
 }
 
-#[cfg(all(test, feature = "surrealdb-storage"))]
+#[cfg(test)]
+#[cfg(feature = "surrealdb-storage")]
 mod tests {
     use super::*;
 

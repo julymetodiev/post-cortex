@@ -16,8 +16,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use pcx_module_api::model::ModelProvider;
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleKind,
+    Outcome, Scope,
 };
 use pcx_provider_anthropic::Anthropic;
 use post_cortex_proto::models::ModelsConfig;
@@ -36,8 +36,9 @@ impl ModelsModule {
     pub const ID: &'static str = "models";
 
     /// The module, every provider off until it starts.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         // In the order of its settings, which is the order a model's
         // provider is looked for in.
         let sections = vec![
@@ -69,7 +70,7 @@ impl ModelsModule {
         let manifest = Manifest {
             description: "Every model of OpenRouter, Anthropic, Z.AI and OpenAI, each provider on with its API key.".to_string(),
             id: Self::ID.to_string(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: version.to_string(),
             api: Some(API_VERSION),
             kind: ModuleKind::ModelProvider.into(),
             capabilities: vec![Capability::Network.into()],
@@ -81,12 +82,6 @@ impl ModelsModule {
             manifest,
             joined: Arc::new(Joined::new(sections)),
         }
-    }
-}
-
-impl Default for ModelsModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -104,13 +99,6 @@ impl Module for ModelsModule {
 
     async fn on_event(&self, _: &Scope, _: &Event) -> Result<Outcome, ModuleError> {
         Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("{} serves no resource {uri}", Self::ID),
-        ))
     }
 
     async fn stop(&self) -> Result<(), ModuleError> {

@@ -1,6 +1,6 @@
 [package]
 name = "pcx-observe"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

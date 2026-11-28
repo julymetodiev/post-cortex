@@ -14,14 +14,14 @@ use pcx_module_api::model::{
     KeyedProvider, Listed, ModelFailure, ModelFailureKind, ModelInfo, ModelProvider, ModelRequest,
     ModelRun,
 };
-use pcx_module_api::{ModuleError, ModuleErrorKind, Scope};
+use pcx_module_api::{ModuleError, ModuleErrorKind, Scope, Slot};
 
 use crate::http::Endpoint;
 use crate::{ID, catalog, request};
 
 /// Anthropic's models.
 pub struct Anthropic {
-    endpoint: RwLock<Option<Endpoint>>,
+    endpoint: Slot<Endpoint>,
     /// The models that think adaptively, by id: its table's, and the
     /// listed ones whose capabilities say so once its listing is in.
     adaptive: Arc<RwLock<HashSet<String>>>,
@@ -32,7 +32,7 @@ pub struct Anthropic {
 impl Default for Anthropic {
     fn default() -> Self {
         Self {
-            endpoint: RwLock::new(None),
+            endpoint: Slot::new(ID),
             adaptive: Arc::default(),
             models: Listed::new(catalog::table().listing(None)),
         }
@@ -54,12 +54,9 @@ impl ModelProvider for Anthropic {
         scope: &Scope,
         request: ModelRequest,
     ) -> Result<ModelRun, ModelFailure> {
-        let endpoint = self.endpoint.read().clone().ok_or_else(|| {
-            ModelFailure::new(
-                ModelFailureKind::Unavailable,
-                format!("{ID} has not started"),
-            )
-        })?;
+        let endpoint = self
+            .endpoint
+            .get_or(|why| ModelFailure::new(ModelFailureKind::Unavailable, why))?;
         let thinks = self.adaptive.read().contains(&request.model);
         endpoint
             .generate(scope, &request::body(&request, thinks)?)
@@ -90,12 +87,12 @@ impl KeyedProvider for Anthropic {
             })
         };
         self.models.begin(ID, table, served);
-        *self.endpoint.write() = Some(endpoint);
+        self.endpoint.put(endpoint);
         Ok(())
     }
 
     fn stop(&self) {
-        *self.endpoint.write() = None;
+        self.endpoint.clear();
         self.models.stop();
     }
 }

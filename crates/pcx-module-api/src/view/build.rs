@@ -7,12 +7,25 @@
 use serde_json::{Map, Value, json};
 
 use crate::json;
-use crate::view::{Action, Component, Direction, Fields, Form, Source, Stack, component};
+use crate::view::{
+    Action, Column, Component, Direction, Fields, Form, Format, Source, Stack, component,
+};
 
 /// A component of `kind`.
 #[must_use]
 pub fn node(kind: component::Kind) -> Component {
     Component { kind: Some(kind) }
+}
+
+/// A table's column: `field` of each row, headed `label`, shown as
+/// `format`.
+#[must_use]
+pub fn column(field: &str, label: &str, format: Format) -> Column {
+    Column {
+        field: field.to_string(),
+        label: label.to_string(),
+        format: format.into(),
+    }
 }
 
 /// The components `children`, one under another.

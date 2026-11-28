@@ -13,9 +13,9 @@ use post_cortex_proto::workflow::{Approval, block};
 
 use super::*;
 use crate::service::engine::test_engine::{
-    Board, approved, board, docs, engine, input, kept, settled,
+    Board, approved, approved_as, board, declined, docs, engine, input, kept, settled,
 };
-use crate::test_support::{ADD, DECIDE, LIST, WITHDRAW, block, catalog, edge, workflow};
+use crate::test_support::{ADD, DECIDE, LIST, WITHDRAW, block, catalog, edge, set, workflow};
 
 /// start -> list -> add, an approval; its output who approved.
 fn approving() -> Workflow {
@@ -78,6 +78,63 @@ async fn an_approval_adds_the_runs_task_waits_and_goes_on_when_it_is_approved() 
     assert!(
         !board.paths().contains(&WITHDRAW.to_string()),
         "an approved decision is not withdrawn"
+    );
+}
+
+#[tokio::test]
+async fn an_approval_gives_the_text_its_approver_amended_it_to() {
+    let docs = docs();
+    let mut amending = approving();
+    amending.output = "steps.add.amended".into();
+    kept(&docs, &amending).await;
+    let engine = engine(&docs, board(3));
+    let run = started(&engine).await;
+    settled(&engine, &run.id, true).await;
+    engine.heard(&approved_as("ana", Some("Thanks, this helped.")));
+    let ended = settled(&engine, &run.id, false).await;
+    assert_eq!(
+        ended.data.status,
+        i32::from(RunStatus::Succeeded),
+        "{:?}",
+        ended.data.failure
+    );
+    let output =
+        domain::read_value(ended.data.output.as_ref().unwrap(), catalog().messages()).unwrap();
+    assert_eq!(output, Expr::String("Thanks, this helped.".into()));
+}
+
+#[tokio::test]
+async fn a_declined_approval_takes_its_error_edge_with_who_declined_it_and_why() {
+    let docs = docs();
+    let mut redrafting = approving();
+    let g = redrafting.graph.as_mut().unwrap();
+    g.blocks.push(set("redraft", "why", "steps.add.message"));
+    g.edges.push(edge("add", "redraft", "error"));
+    redrafting.output = String::new();
+    kept(&docs, &redrafting).await;
+    let engine = engine(&docs, board(3));
+    let run = started(&engine).await;
+    settled(&engine, &run.id, true).await;
+    engine.heard(&declined("ana", Some("too long")));
+    let ended = settled(&engine, &run.id, false).await;
+    assert_eq!(
+        ended.data.status,
+        i32::from(RunStatus::Succeeded),
+        "{:?}",
+        ended.data.failure
+    );
+    let (_, steps) = engine.detail(&run.id).await.unwrap();
+    let add = steps.iter().find(|s| s.block == "add").unwrap();
+    let failure = add.failure.as_ref().unwrap();
+    assert_eq!(
+        (failure.kind.as_str(), failure.message.as_str()),
+        ("declined", "declined by ana: too long")
+    );
+    let redraft = steps.iter().find(|s| s.block == "redraft").unwrap();
+    let why = domain::read_value(redraft.output.as_ref().unwrap(), catalog().messages()).unwrap();
+    assert_eq!(
+        why,
+        Expr::map([("why".to_string(), Expr::string("declined by ana: too long"))])
     );
 }
 

@@ -18,7 +18,7 @@ use tonic::{Request, Response, Status};
 
 use crate::adapters::HostWorld;
 use crate::doing::{Doing, WorkFilter};
-use crate::module::{self, Shared};
+use crate::module::Shared;
 use crate::service::Service;
 
 /// The team's RPCs over the running module.
@@ -31,7 +31,7 @@ impl Handlers {
     /// The documents of the workspace a call in `scope` works in (`named`
     /// when its scope names none).
     fn docs<'a>(&self, scope: &'a Scope, named: &str) -> Result<Docs<'a>, Status> {
-        let running = module::running(&self.shared)?;
+        let running = self.shared.get()?;
         let workspace = scope.workspace(named)?;
         Ok(Docs {
             channel: running.channel,
@@ -181,7 +181,7 @@ impl Teams for Handlers {
             busy_only: request.busy_only,
             limit: request.limit,
         };
-        let busy = module::running(&self.shared)?.busy(&docs.workspace);
+        let busy = self.shared.get()?.busy(&docs.workspace);
         let work = Doing {
             docs: &documents,
             board: &board,
@@ -198,11 +198,10 @@ impl Teams for Handlers {
         let scope = Scope::of(&request)?;
         let request = request.into_inner();
         let docs = self.docs(&scope, &request.workspace_id)?;
-        let stopped = module::running(&self.shared)?.stop_work(
-            &docs.workspace,
-            &request.task,
-            &request.member,
-        );
+        let stopped = self
+            .shared
+            .get()?
+            .stop_work(&docs.workspace, &request.task, &request.member);
         Ok(Response::new(StopWorkResponse { stopped }))
     }
 

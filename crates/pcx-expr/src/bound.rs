@@ -135,11 +135,7 @@ impl Items {
     /// # Errors
     /// There is no such item, or it is no value here; the reason.
     pub fn value(&self, index: usize) -> Result<Value, String> {
-        let item = self
-            .0
-            .get(index)
-            .ok_or_else(|| format!("no item {index} of {}", self.0.len()))?;
-        Value::of_cel(item)
+        crate::value::item(&self.0, index)
     }
 }
 

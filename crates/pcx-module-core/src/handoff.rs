@@ -256,8 +256,7 @@ impl Handoff {
                 format!("{path} is not a method's path: {e}"),
             )
         })?;
-        let mut request = tonic::Request::new(body);
-        scope.to_metadata(request.metadata_mut())?;
+        let mut request = scope.request(body)?;
         request.set_timeout(scope.remaining());
         crate::grpc::unary(channel, path, request).await
     }
@@ -326,10 +325,7 @@ impl Process for Handed {
     }
 
     async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("{} serves no resource {uri}", self.0.manifest.id),
-        ))
+        Err(ModuleError::no_resource(&self.0.manifest.id, uri))
     }
 
     async fn prompts(&self, _: &Scope) -> Result<Vec<Prompt>, ModuleError> {

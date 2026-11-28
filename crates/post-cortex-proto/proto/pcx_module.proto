@@ -326,11 +326,18 @@ message TemplateParameter {
   string name = 1;
   // What it is, for a person.
   string description = 2;
-  // The value when the installer gives none; empty: it must be given.
+  // The value when the installer gives none; empty: it must be given,
+  // unless it is optional.
   string default = 3;
   // A regular expression every value matches whole, so a value cannot
-  // break the text it is put in (a quote in an expression).
+  // break the text it is put in (a quote in an expression); an optional
+  // parameter's empty value need not.
   string pattern = 4;
+  // It may be empty: one given empty, or none given when it has no
+  // default, is empty (the workflow reads what empty means, e.g. "the
+  // daemon's own address"); a value given that is not empty still matches
+  // its pattern.
+  bool optional = 5;
 }
 
 // An event a module emits.
@@ -464,6 +471,10 @@ message Setting {
   // A text that matches `pattern`, which the refusal and the form show a
   // person (`1570896359719047299`); required with a pattern, and only then.
   string example = 10;
+  // A string naming one of the persons the configuration's `PersonGrant`
+  // field names (its message has one); another is refused naming the
+  // setting, and the form offers those persons.
+  bool person = 11;
 }
 
 extend google.protobuf.FieldOptions {

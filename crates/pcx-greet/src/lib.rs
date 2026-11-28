@@ -14,7 +14,7 @@
 //! SHA-256:
 //!
 //! ```sh
-//! cargo build --release -p pcx-greet
+//! cargo build --release -p post-cortex-daemon --bin pcx-greet
 //! sha256sum target/release/pcx-greet
 //! ```
 

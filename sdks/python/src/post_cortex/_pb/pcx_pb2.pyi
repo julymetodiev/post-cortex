@@ -372,6 +372,73 @@ UNKNOWN: FreshnessStatus.ValueType  # 3
 """It could not be told."""
 Global___FreshnessStatus: _TypeAlias = FreshnessStatus  # noqa: Y015
 
+class _TransferKind:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _TransferKindEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_TransferKind.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    TRANSFER_KIND_UNSPECIFIED: _TransferKind.ValueType  # 0
+    """Not set (never answered)."""
+    TRANSFER_KIND_EXPORT: _TransferKind.ValueType  # 1
+    """An export into a file kept 24 hours."""
+    TRANSFER_KIND_IMPORT: _TransferKind.ValueType  # 2
+    """An import of a staged archive."""
+
+class TransferKind(_TransferKind, metaclass=_TransferKindEnumTypeWrapper):
+    """============ Transfer jobs ============
+
+    What a transfer job does.
+    """
+
+TRANSFER_KIND_UNSPECIFIED: TransferKind.ValueType  # 0
+"""Not set (never answered)."""
+TRANSFER_KIND_EXPORT: TransferKind.ValueType  # 1
+"""An export into a file kept 24 hours."""
+TRANSFER_KIND_IMPORT: TransferKind.ValueType  # 2
+"""An import of a staged archive."""
+Global___TransferKind: _TypeAlias = TransferKind  # noqa: Y015
+
+class _TransferState:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _TransferStateEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_TransferState.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    TRANSFER_STATE_UNSPECIFIED: _TransferState.ValueType  # 0
+    """Not set (never answered)."""
+    TRANSFER_STATE_QUEUED: _TransferState.ValueType  # 1
+    """Waiting for the job before it."""
+    TRANSFER_STATE_COUNTING: _TransferState.ValueType  # 2
+    """An export counting its sessions."""
+    TRANSFER_STATE_WRITING: _TransferState.ValueType  # 3
+    """Writing: an export its archive, an import the stores."""
+    TRANSFER_STATE_SETTLING: _TransferState.ValueType  # 4
+    """An import bringing memory in step and embedding imported messages."""
+    TRANSFER_STATE_DONE: _TransferState.ValueType  # 5
+    """Ended well."""
+    TRANSFER_STATE_FAILED: _TransferState.ValueType  # 6
+    """Ended with an error (TransferJob.error)."""
+
+class TransferState(_TransferState, metaclass=_TransferStateEnumTypeWrapper):
+    """Where a transfer job is."""
+
+TRANSFER_STATE_UNSPECIFIED: TransferState.ValueType  # 0
+"""Not set (never answered)."""
+TRANSFER_STATE_QUEUED: TransferState.ValueType  # 1
+"""Waiting for the job before it."""
+TRANSFER_STATE_COUNTING: TransferState.ValueType  # 2
+"""An export counting its sessions."""
+TRANSFER_STATE_WRITING: TransferState.ValueType  # 3
+"""Writing: an export its archive, an import the stores."""
+TRANSFER_STATE_SETTLING: TransferState.ValueType  # 4
+"""An import bringing memory in step and embedding imported messages."""
+TRANSFER_STATE_DONE: TransferState.ValueType  # 5
+"""Ended well."""
+TRANSFER_STATE_FAILED: TransferState.ValueType  # 6
+"""Ended with an error (TransferJob.error)."""
+Global___TransferState: _TypeAlias = TransferState  # noqa: Y015
+
 @_typing.final
 class Document(_message.Message):
     """============ Documents ============
@@ -6885,6 +6952,265 @@ class ImportResponse(_message.Message):
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
 Global___ImportResponse: _TypeAlias = ImportResponse  # noqa: Y015
+
+@_typing.final
+class ExportFile(_message.Message):
+    """A done export's file."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    FILENAME_FIELD_NUMBER: _builtins.int
+    SUMMARY_FIELD_NUMBER: _builtins.int
+    EXPIRES_AT_FIELD_NUMBER: _builtins.int
+    filename: _builtins.str
+    """Its file name, `post-cortex-<scope>-<UTC time>.json[.gz|.zst]`."""
+    @_builtins.property
+    def summary(self) -> Global___ExportSummary:
+        """What it holds and its size."""
+
+    @_builtins.property
+    def expires_at(self) -> _timestamp_pb2.Timestamp:
+        """Until when it is kept."""
+
+    def __init__(
+        self,
+        *,
+        filename: _builtins.str = ...,
+        summary: Global___ExportSummary | None = ...,
+        expires_at: _timestamp_pb2.Timestamp | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["expires_at", b"expires_at", "summary", b"summary"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["expires_at", b"expires_at", "filename", b"filename", "summary", b"summary"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ExportFile: _TypeAlias = ExportFile  # noqa: Y015
+
+@_typing.final
+class TransferJob(_message.Message):
+    """An export or import running as a job of the instance."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ID_FIELD_NUMBER: _builtins.int
+    KIND_FIELD_NUMBER: _builtins.int
+    SCOPE_FIELD_NUMBER: _builtins.int
+    WORKSPACE_ID_FIELD_NUMBER: _builtins.int
+    STATE_FIELD_NUMBER: _builtins.int
+    DONE_FIELD_NUMBER: _builtins.int
+    TOTAL_FIELD_NUMBER: _builtins.int
+    STARTED_AT_FIELD_NUMBER: _builtins.int
+    FINISHED_AT_FIELD_NUMBER: _builtins.int
+    ERROR_FIELD_NUMBER: _builtins.int
+    FILE_FIELD_NUMBER: _builtins.int
+    RESULT_FIELD_NUMBER: _builtins.int
+    id: _builtins.str
+    """Its id."""
+    kind: Global___TransferKind.ValueType
+    """Export or import."""
+    scope: _builtins.str
+    """What it covers: "all", "workspace" or "session" (as ExportRequest.scope;
+    an import: the archive's).
+    """
+    workspace_id: _builtins.str
+    """The workspace of scope "workspace"."""
+    state: Global___TransferState.ValueType
+    """Where it is."""
+    done: _builtins.int
+    """Sessions counted or written so far (COUNTING, WRITING)."""
+    total: _builtins.int
+    """Of all the sessions (WRITING; COUNTING: the sessions of the scope)."""
+    error: _builtins.str
+    """Why it failed (FAILED)."""
+    @_builtins.property
+    def started_at(self) -> _timestamp_pb2.Timestamp:
+        """When it was started."""
+
+    @_builtins.property
+    def finished_at(self) -> _timestamp_pb2.Timestamp:
+        """When it ended (DONE, FAILED)."""
+
+    @_builtins.property
+    def file(self) -> Global___ExportFile:
+        """A done export's file."""
+
+    @_builtins.property
+    def result(self) -> Global___ImportResponse:
+        """A done import's result (committed)."""
+
+    def __init__(
+        self,
+        *,
+        id: _builtins.str = ...,
+        kind: Global___TransferKind.ValueType = ...,
+        scope: _builtins.str = ...,
+        workspace_id: _builtins.str = ...,
+        state: Global___TransferState.ValueType = ...,
+        done: _builtins.int = ...,
+        total: _builtins.int = ...,
+        started_at: _timestamp_pb2.Timestamp | None = ...,
+        finished_at: _timestamp_pb2.Timestamp | None = ...,
+        error: _builtins.str = ...,
+        file: Global___ExportFile | None = ...,
+        result: Global___ImportResponse | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_finished_at", b"_finished_at", "file", b"file", "finished_at", b"finished_at", "result", b"result", "started_at", b"started_at"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_finished_at", b"_finished_at", "done", b"done", "error", b"error", "file", b"file", "finished_at", b"finished_at", "id", b"id", "kind", b"kind", "result", b"result", "scope", b"scope", "started_at", b"started_at", "state", b"state", "total", b"total", "workspace_id", b"workspace_id"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__finished_at: _TypeAlias = _typing.Literal["finished_at"]  # noqa: Y015
+    _WhichOneofArgType__finished_at: _TypeAlias = _typing.Literal["_finished_at", b"_finished_at"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__finished_at) -> _WhichOneofReturnType__finished_at | None: ...
+
+Global___TransferJob: _TypeAlias = TransferJob  # noqa: Y015
+
+@_typing.final
+class StagedImport(_message.Message):
+    """An archive uploaded and kept, not yet imported."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ID_FIELD_NUMBER: _builtins.int
+    PREVIEW_FIELD_NUMBER: _builtins.int
+    EXPIRES_AT_FIELD_NUMBER: _builtins.int
+    id: _builtins.str
+    """Its id, for StartImport."""
+    @_builtins.property
+    def preview(self) -> Global___ImportResponse:
+        """What importing it would do (not committed)."""
+
+    @_builtins.property
+    def expires_at(self) -> _timestamp_pb2.Timestamp:
+        """Until when it is kept."""
+
+    def __init__(
+        self,
+        *,
+        id: _builtins.str = ...,
+        preview: Global___ImportResponse | None = ...,
+        expires_at: _timestamp_pb2.Timestamp | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["expires_at", b"expires_at", "preview", b"preview"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["expires_at", b"expires_at", "id", b"id", "preview", b"preview"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___StagedImport: _TypeAlias = StagedImport  # noqa: Y015
+
+@_typing.final
+class StartImportRequest(_message.Message):
+    """Import a staged archive."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    STAGED_ID_FIELD_NUMBER: _builtins.int
+    SETTINGS_FIELD_NUMBER: _builtins.int
+    staged_id: _builtins.str
+    """The staged import's id."""
+    @_builtins.property
+    def settings(self) -> Global___ImportSettings:
+        """How the import treats what the server has (commit is implied)."""
+
+    def __init__(
+        self,
+        *,
+        staged_id: _builtins.str = ...,
+        settings: Global___ImportSettings | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["settings", b"settings"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["settings", b"settings", "staged_id", b"staged_id"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___StartImportRequest: _TypeAlias = StartImportRequest  # noqa: Y015
+
+@_typing.final
+class GetTransferRequest(_message.Message):
+    """One job."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ID_FIELD_NUMBER: _builtins.int
+    id: _builtins.str
+    """Its id."""
+    def __init__(
+        self,
+        *,
+        id: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["id", b"id"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___GetTransferRequest: _TypeAlias = GetTransferRequest  # noqa: Y015
+
+@_typing.final
+class ListTransfersRequest(_message.Message):
+    """The caller's jobs."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ListTransfersRequest: _TypeAlias = ListTransfersRequest  # noqa: Y015
+
+@_typing.final
+class ListTransfersResponse(_message.Message):
+    """The caller's jobs still kept, newest first."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    JOBS_FIELD_NUMBER: _builtins.int
+    @_builtins.property
+    def jobs(self) -> _containers.RepeatedCompositeFieldContainer[Global___TransferJob]:
+        """The jobs."""
+
+    def __init__(
+        self,
+        *,
+        jobs: _abc.Iterable[Global___TransferJob] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["jobs", b"jobs"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ListTransfersResponse: _TypeAlias = ListTransfersResponse  # noqa: Y015
+
+@_typing.final
+class ReadExportRequest(_message.Message):
+    """The file of a done export."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    ID_FIELD_NUMBER: _builtins.int
+    id: _builtins.str
+    """The export job's id."""
+    def __init__(
+        self,
+        *,
+        id: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["id", b"id"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ReadExportRequest: _TypeAlias = ReadExportRequest  # noqa: Y015
 
 @_typing.final
 class FindProjectRequest(_message.Message):

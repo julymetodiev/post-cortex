@@ -33,5 +33,5 @@ pub use landlock::{RunError, run as run_helper};
 pub use launcher::{Launcher, Limits};
 pub use module::SandboxModule;
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests;

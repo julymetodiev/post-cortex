@@ -17,7 +17,6 @@ string_errors 0
 super_paths 0
 swallowed 0
 transport_reach 0
-unwrap_expect 0
 grpc_json_fields 0
 grpc_json_handlers 0
 foreign_modules 0
@@ -25,3 +24,5 @@ module_launch 0
 approval_asks 0
 python_version_copies 0
 stale_protos 0
+release_version 0
+dup_literals 159

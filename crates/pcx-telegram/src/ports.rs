@@ -2,9 +2,10 @@
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
 //! What the Telegram channel needs of the world (ARCHITECTURE section 8,
-//! operations): the Bot API, the board (a decision, approving it as a
-//! person, a person's comment), and the chief, to talk with. The module's
-//! adapters fill them; tests fill them in memory.
+//! operations): the Bot API, the board (the decisions that wait, a
+//! decision, approving or declining it as a person), the host (its
+//! workspaces, what stops the channel), and the chief, to talk with. The
+//! module's adapters fill them; tests fill them in memory.
 
 use async_trait::async_trait;
 use pcx_module_api::ModuleError;
@@ -39,6 +40,13 @@ pub trait Bot: Send + Sync {
         buttons: &[Button],
     ) -> Result<(), ModuleError>;
 
+    /// Ask `text` in chat `chat`, its readers' app opening a reply to it
+    /// (`force_reply`): the question's id, which an answer replies to.
+    ///
+    /// # Errors
+    /// As [`Bot::updates`].
+    async fn ask(&self, chat: i64, text: &str) -> Result<i64, ModuleError>;
+
     /// Answer button press `query` with `text`, shown to who pressed it.
     ///
     /// # Errors
@@ -58,6 +66,13 @@ pub struct Waiting {
 /// The board, for the channel.
 #[async_trait]
 pub trait Board: Send + Sync {
+    /// The decisions of `workspace`, by id: which of them wait for a person
+    /// the board says of each ([`Board::decision`]).
+    ///
+    /// # Errors
+    /// Memory failed.
+    async fn decisions(&self, workspace: &str) -> Result<Vec<String>, ModuleError>;
+
     /// Decision `id` of `workspace` at its latest version, with its task;
     /// none when it is gone.
     ///
@@ -66,7 +81,7 @@ pub trait Board: Send + Sync {
     async fn decision(&self, workspace: &str, id: &str) -> Result<Option<Waiting>, ModuleError>;
 
     /// Approve decision `id` of `workspace` from its version `version`, as
-    /// `person`.
+    /// `person`, amended to `amended` (none: as it is).
     ///
     /// # Errors
     /// The board refused (it waits no longer, it changed) or failed.
@@ -76,10 +91,11 @@ pub trait Board: Send + Sync {
         person: &str,
         id: &str,
         version: u64,
+        amended: Option<&str>,
     ) -> Result<(), ModuleError>;
 
     /// Decline decision `id` of `workspace` from its version `version`, as
-    /// `person`.
+    /// `person`, because of `reason` (none: they gave none).
     ///
     /// # Errors
     /// The board refused (it waits no longer, it changed) or failed.
@@ -89,7 +105,36 @@ pub trait Board: Send + Sync {
         person: &str,
         id: &str,
         version: u64,
+        reason: Option<&str>,
     ) -> Result<(), ModuleError>;
+}
+
+/// A workspace of the host: its id, and the segment of its addresses in
+/// the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Space {
+    /// Its id.
+    pub id: String,
+    /// Its slug.
+    pub slug: String,
+}
+
+/// The module's host, for the channel.
+#[async_trait]
+pub trait Host: Send + Sync {
+    /// Every workspace of the host.
+    ///
+    /// # Errors
+    /// Memory failed.
+    async fn workspaces(&self) -> Result<Vec<Space>, ModuleError>;
+
+    /// Tell the host what stops the channel from doing its work
+    /// (`problem`; empty: nothing does), for its health and its page in
+    /// the app (docs/host.md, a module's problem).
+    ///
+    /// # Errors
+    /// The host was not told.
+    async fn report(&self, problem: &str) -> Result<(), ModuleError>;
 }
 
 /// The chief, for a person who writes to the bot.

@@ -3,6 +3,7 @@
 
 //! The integration tests of post-cortex, in one binary: one link of the
 //! whole stack instead of one per file.
+#![cfg(test)]
 
 mod common;
 mod integration_admin_tasks;

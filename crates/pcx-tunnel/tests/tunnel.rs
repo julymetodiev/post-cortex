@@ -1,5 +1,6 @@
 //! The tunnel end to end over a real gRPC connection: a gateway serving
 //! `Tunnel` on a loopback port, a daemon serving an axum router over it.
+#![cfg(test)]
 
 use std::convert::Infallible;
 use std::sync::Arc;

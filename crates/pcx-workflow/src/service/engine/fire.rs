@@ -148,7 +148,7 @@ impl Engine {
             .iter()
             .filter(|l| l.trigger.name == event.name)
             .filter(|l| event.workspace_id.is_empty() || l.workspace == event.workspace_id)
-            .filter(|l| event.author != format!("workflow:{}", l.workflow))
+            .filter(|l| event.author != pcx_module_api::name::workflow_author(&l.workflow))
             .cloned()
             .collect();
         for listener in listeners {

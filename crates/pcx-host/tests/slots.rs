@@ -37,6 +37,12 @@ use post_cortex_proto::skills::skills_server::{Skills, SkillsServer};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+/// Why a check of this binary could not run to its end (it has no test
+/// harness, so its checks report a failure as `main`'s error).
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+/// What a check gives: `Ok` once it held.
+type Checked = Result<(), Failure>;
+
 mod slot_ports;
 
 use slot_ports::{Agent, Recall, STARTED_MODEL, Scripted};
@@ -306,14 +312,10 @@ fn module(which: &str) -> Test {
     }
 }
 
-fn spec(id: &str, uses: &[&str]) -> ProcessSpec {
-    use sha2::Digest;
-    let command = std::env::current_exe().unwrap();
-    let sha256 = sha2::Sha256::digest(std::fs::read(&command).unwrap())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    ProcessSpec {
+fn spec(id: &str, uses: &[&str]) -> Result<ProcessSpec, Failure> {
+    let command = std::env::current_exe()?;
+    let sha256 = pcx_module_api::digest::sha256(&std::fs::read(&command)?);
+    Ok(ProcessSpec {
         id: id.to_string(),
         command,
         args: vec![id.to_string()],
@@ -322,7 +324,7 @@ fn spec(id: &str, uses: &[&str]) -> ProcessSpec {
         grants: Vec::new(),
         uses: uses.iter().map(|u| (*u).to_string()).collect(),
         filesystem: Vec::new(),
-    }
+    })
 }
 
 fn scope() -> Scope {
@@ -346,7 +348,11 @@ fn scope() -> Scope {
 
 /// The member's `ask` for `prompt` as a client calls it (`kind`
 /// `TURN_END`: cancelled at its first event): its answer and its counts.
-async fn ask_member(host: &Host, prompt: &str, kind: EventKind) -> (String, String) {
+async fn ask_member(
+    host: &Host,
+    prompt: &str,
+    kind: EventKind,
+) -> Result<(String, String), Failure> {
     let mut request = tonic::Request::new(wire::DispatchRequest {
         scope: None,
         kind: kind.into(),
@@ -355,18 +361,17 @@ async fn ask_member(host: &Host, prompt: &str, kind: EventKind) -> (String, Stri
             ..Event::default()
         }),
     });
-    scope().to_metadata(request.metadata_mut()).unwrap();
+    scope().to_metadata(request.metadata_mut())?;
     let outcome = HooksClient::new(host.channel(Origin::Client))
         .dispatch(request)
-        .await
-        .unwrap()
+        .await?
         .into_inner()
         .outcome
-        .unwrap();
-    (outcome.decision, outcome.reason)
+        .ok_or("the dispatch answered no outcome")?;
+    Ok((outcome.decision, outcome.reason))
 }
 
-async fn turns_cross_every_process(dir: &Path) {
+async fn turns_cross_every_process(dir: &Path) -> Checked {
     let mut modules: Vec<Arc<dyn Module>> = Vec::new();
     for (id, uses) in [
         ("provider", &[][..]),
@@ -377,12 +382,10 @@ async fn turns_cross_every_process(dir: &Path) {
         ("speaker", &[][..]),
     ] {
         modules.push(Arc::new(
-            ProcessModule::launch(&spec(id, uses), dir).await.unwrap(),
+            ProcessModule::launch(&spec(id, uses)?, dir).await?,
         ));
     }
-    let host = Host::start(modules, &HashMap::new(), &HashMap::new())
-        .await
-        .unwrap();
+    let host = Host::start(modules, &HashMap::new(), &HashMap::new()).await?;
 
     // The provider's process is listed again once it started: its
     // listing at launch had no settings.
@@ -390,7 +393,7 @@ async fn turns_cross_every_process(dir: &Path) {
     assert!(models.iter().any(|m| m == STARTED_MODEL), "{models:?}");
 
     // A member's turn: member → host → agent → host → context and provider.
-    let asked = ask_member(&host, "hi", EventKind::TurnStart).await;
+    let asked = ask_member(&host, "hi", EventKind::TurnStart).await?;
     assert_eq!(
         asked,
         (
@@ -403,10 +406,9 @@ async fn turns_cross_every_process(dir: &Path) {
     let (tx, mut rx) = mpsc::channel(16);
     let end = host
         .turns()
-        .unwrap()
+        .ok_or("the host runs turns")?
         .run(&scope(), &TurnRequest::new("s2", "hi"), &tx)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(end.answer, "hello [recalled s2] as dev with ");
     assert_eq!(end.usage.input, 7);
     assert_eq!(rx.recv().await, Some(TurnEvent::Text("hello".into())));
@@ -414,19 +416,18 @@ async fn turns_cross_every_process(dir: &Path) {
     // The member's turn lists what the member reaches (not its own tool,
     // which a client's turn of the agent lists): the token crossed from
     // the host to the agent's process and back on its callback socket.
-    let listed = ask_member(&host, "tools", EventKind::TurnStart).await;
+    let listed = ask_member(&host, "tools", EventKind::TurnStart).await?;
     assert_eq!(listed.0, "outsider_ask");
     let (tx, _rx) = mpsc::channel(16);
     let own = host
         .turns()
-        .unwrap()
+        .ok_or("the host runs turns")?
         .run(&scope(), &TurnRequest::new("s3", "tools"), &tx)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(own.answer, "ask,outsider_ask");
 
     // A cancel reaches the agent, and its end is still read whole.
-    let cancelled = ask_member(&host, "wait", EventKind::TurnEnd).await;
+    let cancelled = ask_member(&host, "wait", EventKind::TurnEnd).await?;
     assert_eq!(cancelled.1, "1 1 3 true");
 
     // A module process that runs turns in its own name serves them on its
@@ -434,35 +435,38 @@ async fn turns_cross_every_process(dir: &Path) {
     let (tx, _rx) = mpsc::channel(16);
     let spoken = host
         .turns_of("speaker")
-        .unwrap()
+        .ok_or("the speaker runs turns")?
         .run(&scope(), &TurnRequest::new("s4", "tools"), &tx)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(spoken.answer, "");
     assert_eq!(spoken.steps, 0);
 
     // A module that does not use the agent gets no turns.
     let mut request = tonic::Request::new(skills::ListSkillsRequest::default());
-    scope().to_metadata(request.metadata_mut()).unwrap();
-    let refused = SkillsClient::new(host.channel(Origin::Client))
+    scope().to_metadata(request.metadata_mut())?;
+    let Err(refused) = SkillsClient::new(host.channel(Origin::Client))
         .list_skills(request)
         .await
-        .unwrap_err();
+    else {
+        panic!("a module that uses none of it is refused the skills");
+    };
     assert_eq!(refused.code(), tonic::Code::PermissionDenied, "{refused}");
 
     host.stop().await;
+    Ok(())
 }
 
-fn main() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+fn main() -> Checked {
+    let runtime = tokio::runtime::Runtime::new()?;
     if let Some(socket) = std::env::var_os(SOCKET_ENV) {
-        let which = std::env::args().nth(1).unwrap();
-        runtime
-            .block_on(serve(Arc::new(module(&which)), Path::new(&socket)))
-            .unwrap();
-        return;
+        let which = std::env::args()
+            .nth(1)
+            .ok_or("the module to serve is not named")?;
+        runtime.block_on(serve(Arc::new(module(&which)), Path::new(&socket)))?;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    runtime.block_on(turns_cross_every_process(dir.path()));
+    let dir = tempfile::tempdir()?;
+    runtime.block_on(turns_cross_every_process(dir.path()))?;
     println!("test result: ok. 1 passed (slots across processes)");
+    Ok(())
 }

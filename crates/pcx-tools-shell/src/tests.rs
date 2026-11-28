@@ -3,6 +3,7 @@
 
 //! The shell tools through a host with the sandbox module (Seatbelt): every
 //! process under the module's policy, tmux included.
+#![cfg(target_os = "macos")]
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -75,8 +76,9 @@ async fn configured(config: Value) -> Result<Fixture, pcx_host::HostError> {
         local_only: false,
     };
     let modules: Vec<Arc<dyn Module>> = vec![
-        Arc::new(ShellModule::new()),
+        Arc::new(ShellModule::new("0.0.0")),
         Arc::new(SandboxModule::new(
+            "0.0.0",
             Launcher::platform(None).unwrap(),
             scratch.path(),
         )),

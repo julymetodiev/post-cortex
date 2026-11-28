@@ -46,7 +46,7 @@ pub use value::{
 pub use work::{Awaited, Fires, Work};
 
 /// The module's id, and the prefix of its document kinds.
-pub const MODULE_ID: &str = "workflow";
+pub const MODULE_ID: &str = pcx_module_api::name::WORKFLOW;
 
 /// The kind of a workflow's documents in the module.
 pub const WORKFLOW_KIND: &str = "workflow";

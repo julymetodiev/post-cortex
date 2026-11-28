@@ -151,6 +151,23 @@ class PostCortexStub:
     """Read an archive sent in chunks; the first chunk carries the settings.
     Without settings.commit only a preview (counts, conflicts) is returned.
     """
+    StartExport: _grpc.UnaryUnaryMultiCallable[_pcx_pb2.ExportRequest, _pcx_pb2.TransferJob]
+    """Transfer jobs (docs/memory.md): one at a time per instance, each run to
+    its end whatever happens to the call that started it.
+    Start an export; answers the job at once.
+    """
+    StageImport: _grpc.StreamUnaryMultiCallable[_pcx_pb2.ImportChunk, _pcx_pb2.StagedImport]
+    """Upload an archive in chunks (the settings of the first are ignored)
+    and keep it for an hour with its preview; nothing is written.
+    """
+    StartImport: _grpc.UnaryUnaryMultiCallable[_pcx_pb2.StartImportRequest, _pcx_pb2.TransferJob]
+    """Start the import of a staged archive; answers the job at once."""
+    GetTransfer: _grpc.UnaryUnaryMultiCallable[_pcx_pb2.GetTransferRequest, _pcx_pb2.TransferJob]
+    """A job of the caller's."""
+    ListTransfers: _grpc.UnaryUnaryMultiCallable[_pcx_pb2.ListTransfersRequest, _pcx_pb2.ListTransfersResponse]
+    """The caller's jobs still kept, newest first."""
+    ReadExport: _grpc.UnaryStreamMultiCallable[_pcx_pb2.ReadExportRequest, _pcx_pb2.ExportChunk]
+    """The file of a done export, in chunks."""
     FindProject: _grpc.UnaryUnaryMultiCallable[_pcx_pb2.FindProjectRequest, _pcx_pb2.FindProjectResponse]
     """--- Project lookup ---
     Where ResolveProject would put a project key, without creating
@@ -296,6 +313,23 @@ class PostCortexAsyncStub(PostCortexStub):
     """Read an archive sent in chunks; the first chunk carries the settings.
     Without settings.commit only a preview (counts, conflicts) is returned.
     """
+    StartExport: _aio.UnaryUnaryMultiCallable[_pcx_pb2.ExportRequest, _pcx_pb2.TransferJob]  # type: ignore[assignment]
+    """Transfer jobs (docs/memory.md): one at a time per instance, each run to
+    its end whatever happens to the call that started it.
+    Start an export; answers the job at once.
+    """
+    StageImport: _aio.StreamUnaryMultiCallable[_pcx_pb2.ImportChunk, _pcx_pb2.StagedImport]  # type: ignore[assignment]
+    """Upload an archive in chunks (the settings of the first are ignored)
+    and keep it for an hour with its preview; nothing is written.
+    """
+    StartImport: _aio.UnaryUnaryMultiCallable[_pcx_pb2.StartImportRequest, _pcx_pb2.TransferJob]  # type: ignore[assignment]
+    """Start the import of a staged archive; answers the job at once."""
+    GetTransfer: _aio.UnaryUnaryMultiCallable[_pcx_pb2.GetTransferRequest, _pcx_pb2.TransferJob]  # type: ignore[assignment]
+    """A job of the caller's."""
+    ListTransfers: _aio.UnaryUnaryMultiCallable[_pcx_pb2.ListTransfersRequest, _pcx_pb2.ListTransfersResponse]  # type: ignore[assignment]
+    """The caller's jobs still kept, newest first."""
+    ReadExport: _aio.UnaryStreamMultiCallable[_pcx_pb2.ReadExportRequest, _pcx_pb2.ExportChunk]  # type: ignore[assignment]
+    """The file of a done export, in chunks."""
     FindProject: _aio.UnaryUnaryMultiCallable[_pcx_pb2.FindProjectRequest, _pcx_pb2.FindProjectResponse]  # type: ignore[assignment]
     """--- Project lookup ---
     Where ResolveProject would put a project key, without creating
@@ -768,6 +802,59 @@ class PostCortexServicer(metaclass=_abc_1.ABCMeta):
         """Read an archive sent in chunks; the first chunk carries the settings.
         Without settings.commit only a preview (counts, conflicts) is returned.
         """
+
+    @_abc_1.abstractmethod
+    def StartExport(
+        self,
+        request: _pcx_pb2.ExportRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_pcx_pb2.TransferJob, _abc.Awaitable[_pcx_pb2.TransferJob]]:
+        """Transfer jobs (docs/memory.md): one at a time per instance, each run to
+        its end whatever happens to the call that started it.
+        Start an export; answers the job at once.
+        """
+
+    @_abc_1.abstractmethod
+    def StageImport(
+        self,
+        request_iterator: _MaybeAsyncIterator[_pcx_pb2.ImportChunk],
+        context: _ServicerContext,
+    ) -> _typing.Union[_pcx_pb2.StagedImport, _abc.Awaitable[_pcx_pb2.StagedImport]]:
+        """Upload an archive in chunks (the settings of the first are ignored)
+        and keep it for an hour with its preview; nothing is written.
+        """
+
+    @_abc_1.abstractmethod
+    def StartImport(
+        self,
+        request: _pcx_pb2.StartImportRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_pcx_pb2.TransferJob, _abc.Awaitable[_pcx_pb2.TransferJob]]:
+        """Start the import of a staged archive; answers the job at once."""
+
+    @_abc_1.abstractmethod
+    def GetTransfer(
+        self,
+        request: _pcx_pb2.GetTransferRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_pcx_pb2.TransferJob, _abc.Awaitable[_pcx_pb2.TransferJob]]:
+        """A job of the caller's."""
+
+    @_abc_1.abstractmethod
+    def ListTransfers(
+        self,
+        request: _pcx_pb2.ListTransfersRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_pcx_pb2.ListTransfersResponse, _abc.Awaitable[_pcx_pb2.ListTransfersResponse]]:
+        """The caller's jobs still kept, newest first."""
+
+    @_abc_1.abstractmethod
+    def ReadExport(
+        self,
+        request: _pcx_pb2.ReadExportRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_abc.Iterator[_pcx_pb2.ExportChunk], _abc.AsyncIterator[_pcx_pb2.ExportChunk]]:
+        """The file of a done export, in chunks."""
 
     @_abc_1.abstractmethod
     def FindProject(

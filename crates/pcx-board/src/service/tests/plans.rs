@@ -1,26 +1,13 @@
 // Copyright (c) 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
-//! Plans, dependencies, order, the approvals (W24), a task's assignee,
-//! canceling (W26) and keys (W27).
+//! Plans, dependencies, order, a task's assignee, canceling (W26) and
+//! keys (W27).
 
 use super::*;
 
 use crate::domain::Stage;
 use post_cortex_proto::board::{Progress, TaskIds};
-
-async fn add(board: &Service<'_>, on: &str, title: &str, parent: Option<&str>) -> Placed {
-    board
-        .add_task(AddTaskRequest {
-            board: on.to_string(),
-            title: title.into(),
-            parent: parent.map(String::from),
-            ..Default::default()
-        })
-        .await
-        .unwrap()
-        .task
-}
 
 #[tokio::test]
 async fn a_plan_counts_its_tasks_and_a_task_waits_on_others() {
@@ -188,161 +175,6 @@ async fn a_move_places_the_task_before_another_and_in_another_plan() {
         .await
         .unwrap_err();
     assert_eq!(nowhere.kind, ModuleErrorKind::InvalidArgument);
-}
-
-#[tokio::test]
-async fn the_approvals_list_what_waits_and_a_note_is_recorded() {
-    let (docs, memory) = (documents(), Memory::default());
-    let agent = Service::new(&docs, &memory, &Git, &memory, Some("agent"), None);
-    let on = agent
-        .create_board("Ops", columns(), vec![], None)
-        .await
-        .unwrap();
-    let task = add(&agent, &on.document.id, "Clean up", None).await;
-    let id = task.task.document.id.as_str();
-    agent
-        .decide(id, "keep it", "small", Risk::None, Stakes::default())
-        .await
-        .unwrap();
-    let risky = agent
-        .decide(id, "drop it", "old", Risk::Data, Stakes::default())
-        .await
-        .unwrap();
-    assert_eq!(
-        risky.data.held_because.as_deref(),
-        Some("agent is in no team of the workspace: a person approves")
-    );
-    agent
-        .comment(id, "after the backup?", None, Vec::new())
-        .await
-        .unwrap();
-    let listed = agent.tasks(&on.document.id, None).await.unwrap().tasks;
-    assert_eq!(
-        (listed[0].comments, listed[0].held_by.as_deref()),
-        (1, Some("drop it"))
-    );
-    let waiting = agent.decisions(None).await.unwrap();
-    assert_eq!(
-        waiting.len(),
-        1,
-        "a decision that risks nothing is not listed"
-    );
-    assert_eq!(
-        (
-            waiting[0].task_title.as_str(),
-            waiting[0].board_name.as_str()
-        ),
-        ("Clean up", "Ops")
-    );
-
-    let person = Service::new(&docs, &memory, &Git, &memory, Some("julius"), None);
-    let approved = person
-        .approve(
-            &risky.document.id,
-            risky.document.version,
-            Some("after the backup".into()),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        approved.data.approval_note.as_deref(),
-        Some("after the backup")
-    );
-    let (_, record) = memory.decisions.lock().last().cloned().unwrap();
-    assert_eq!(
-        (
-            record.what.as_str(),
-            record.why.as_str(),
-            record.decided_by.as_str()
-        ),
-        ("Approved: drop it", "after the backup", "julius")
-    );
-    let listed = person.decisions(Some(false)).await.unwrap();
-    assert_eq!(
-        listed[0].decision.data.approved_by.as_deref(),
-        Some("julius")
-    );
-    assert!(person.decisions(Some(true)).await.unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn a_withdrawn_decision_holds_nothing_and_is_not_listed() {
-    let (docs, memory) = (documents(), Memory::default());
-    let agent = Service::new(&docs, &memory, &Git, &memory, Some("agent"), None);
-    let on = agent
-        .create_board("Ops", columns(), vec![], None)
-        .await
-        .unwrap();
-    let task = add(&agent, &on.document.id, "Clean up", None).await;
-    let id = task.task.document.id.as_str();
-    let risky = agent
-        .decide(id, "drop it", "old", Risk::Data, Stakes::default())
-        .await
-        .unwrap();
-    let person = Service::new(&docs, &memory, &Git, &memory, Some("julius"), None);
-    let refused = person
-        .withdraw(&risky.document.id, "not mine")
-        .await
-        .err()
-        .unwrap();
-    assert_eq!(refused.kind, pcx_module_api::ModuleErrorKind::Denied);
-    let withdrawn = agent
-        .withdraw(&risky.document.id, "its run ended")
-        .await
-        .unwrap();
-    assert_eq!(withdrawn.data.withdrawn.as_deref(), Some("its run ended"));
-    assert!(person.decisions(None).await.unwrap().is_empty());
-    let listed = agent.tasks(&on.document.id, None).await.unwrap().tasks;
-    assert_eq!(listed[0].held_by, None, "it holds its task no more");
-    let approve = person
-        .approve(&risky.document.id, withdrawn.document.version, None)
-        .await
-        .err()
-        .unwrap();
-    assert_eq!(
-        approve.kind,
-        pcx_module_api::ModuleErrorKind::FailedPrecondition
-    );
-}
-
-#[tokio::test]
-async fn a_declined_decision_holds_nothing_is_not_listed_and_is_said_on_the_bus() {
-    let (docs, memory) = (documents(), Memory::default());
-    let agent = Service::new(&docs, &memory, &Git, &memory, Some("agent"), None);
-    let on = agent
-        .create_board("Ops", columns(), vec![], None)
-        .await
-        .unwrap();
-    let task = add(&agent, &on.document.id, "Restart", None).await;
-    let risky = agent
-        .decide(
-            task.task.document.id.as_str(),
-            "restart it",
-            "it loops",
-            Risk::Operations,
-            Stakes::default(),
-        )
-        .await
-        .unwrap();
-    let person = Service::new(&docs, &memory, &Git, &memory, Some("julius"), None);
-    let declined = person
-        .decline(&risky.document.id, risky.document.version, None)
-        .await
-        .unwrap();
-    assert_eq!(declined.data.declined_by.as_deref(), Some("julius"));
-    assert!(person.decisions(None).await.unwrap().is_empty());
-    let listed = agent.tasks(&on.document.id, None).await.unwrap().tasks;
-    assert_eq!(listed[0].held_by, None, "it holds its task no more");
-    assert!(
-        memory
-            .events
-            .lock()
-            .contains(&BoardEvent::DecisionDeclined {
-                decision: risky.document.id.clone(),
-                task: task.task.document.id.clone(),
-                declined_by: "julius".into(),
-            })
-    );
 }
 
 #[tokio::test]

@@ -26,7 +26,9 @@ the daemon and the cloud):
 - `from`: the sender's address and its name; `reply_to`: optional;
 - `transport`, one of:
   - `smtp`: host, port, security (`starttls`, `tls` or `none`; `none` only to a loopback
-    host), user, password;
+    host), user, password; a message's `Message-ID` is unique at the sender's domain
+    (`<id@domain of from>`), never the sending host's name, which in a jail or a container is no
+    domain and names the machine (prod 2026-11-28);
   - `resend`: an API key;
   - `postmark`: a server token and the message stream (default `outbound`);
   - SES through its SMTP interface (`email-smtp.<region>.amazonaws.com`, SES SMTP

@@ -21,7 +21,6 @@ use post_cortex_proto::pb::{ContextContent, EntityInfo, RelationInfo, UpdateCont
 use post_cortex_proto::webhooks::Source;
 use post_cortex_proto::workflow::RunWorkflowRequest;
 use post_cortex_proto::workflow::workflows_client::WorkflowsClient;
-use tonic::Request;
 
 use crate::domain::Incident;
 use crate::ports::{Board, Incidents, Reached, Runner, Teller, World};
@@ -61,13 +60,6 @@ struct SourcePorts<'a> {
 }
 
 impl SourcePorts<'_> {
-    /// `message` as a request in the source's scope.
-    fn request<T>(&self, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        self.scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
-    }
-
     fn boards(&self) -> BoardsClient<GrpcChannel> {
         BoardsClient::new(self.channel.clone())
     }
@@ -78,7 +70,7 @@ impl Board for SourcePorts<'_> {
     async fn add(&self, task: AddTaskRequest) -> Result<TaskRecord, ModuleError> {
         Ok(self
             .boards()
-            .add_task(self.request(task)?)
+            .add_task(self.scope.request(task)?)
             .await?
             .into_inner())
     }
@@ -86,7 +78,7 @@ impl Board for SourcePorts<'_> {
     async fn tasks(&self, board: &str) -> Result<Vec<TaskRecord>, ModuleError> {
         let listed = self
             .boards()
-            .list_tasks(self.request(ListTasksRequest {
+            .list_tasks(self.scope.request(ListTasksRequest {
                 board: board.to_string(),
                 ..ListTasksRequest::default()
             })?)
@@ -98,7 +90,7 @@ impl Board for SourcePorts<'_> {
     async fn board(&self, board: &str) -> Result<BoardRecord, ModuleError> {
         let listed = self
             .boards()
-            .list_boards(self.request(ListBoardsRequest {
+            .list_boards(self.scope.request(ListBoardsRequest {
                 board: board.to_string(),
                 ..ListBoardsRequest::default()
             })?)
@@ -115,7 +107,7 @@ impl Board for SourcePorts<'_> {
     async fn thread(&self, task: &str) -> Result<Thread, ModuleError> {
         Ok(self
             .boards()
-            .get_task(self.request(GetTaskRequest {
+            .get_task(self.scope.request(GetTaskRequest {
                 task: task.to_string(),
                 ..GetTaskRequest::default()
             })?)
@@ -125,7 +117,7 @@ impl Board for SourcePorts<'_> {
 
     async fn comment(&self, task: &str, text: &str) -> Result<(), ModuleError> {
         self.boards()
-            .add_comment(self.request(AddCommentRequest {
+            .add_comment(self.scope.request(AddCommentRequest {
                 task: task.to_string(),
                 text: text.to_string(),
                 ..AddCommentRequest::default()
@@ -141,15 +133,14 @@ impl Board for SourcePorts<'_> {
         column: &str,
         member: &str,
     ) -> Result<(), ModuleError> {
-        let mut request = Request::new(MoveTaskRequest {
+        let mut scope = self.scope.clone();
+        scope.author = Some(member.to_string());
+        let request = scope.request(MoveTaskRequest {
             task: task.to_string(),
             version,
             column: column.to_string(),
             ..MoveTaskRequest::default()
-        });
-        let mut scope = self.scope.clone();
-        scope.author = Some(member.to_string());
-        scope.to_metadata(request.metadata_mut())?;
+        })?;
         self.boards().move_task(request).await?;
         Ok(())
     }
@@ -174,7 +165,7 @@ impl Runner for SourcePorts<'_> {
         body: Vec<u8>,
     ) -> Result<String, ModuleError> {
         let run = WorkflowsClient::new(self.channel.clone())
-            .run_workflow(self.request(RunWorkflowRequest {
+            .run_workflow(self.scope.request(RunWorkflowRequest {
                 workflow: workflow.to_string(),
                 source: source.to_string(),
                 body,
@@ -232,7 +223,7 @@ impl Incidents for SourcePorts<'_> {
             ..UpdateContextRequest::default()
         };
         PostCortexClient::new(self.channel.clone())
-            .update_context(self.request(record)?)
+            .update_context(self.scope.request(record)?)
             .await?;
         Ok(())
     }

@@ -14,7 +14,6 @@ use parking_lot::Mutex;
 use pcx_documents::{Documents, InMemoryDocuments};
 use pcx_module_api::{ModuleError, ModuleErrorKind};
 use post_cortex_proto::workflow::{StateEntry, Workflow};
-use sha2::{Digest, Sha256};
 
 use crate::adapters::runs::DocumentRuns;
 use crate::ports::{Blobs, Dry, DryPorts, Kept, State, Workflows};
@@ -190,10 +189,7 @@ impl DryBlobs {
 #[async_trait]
 impl Blobs for DryBlobs {
     async fn put(&self, bytes: Vec<u8>) -> Result<String, ModuleError> {
-        let sha256: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let sha256 = pcx_module_api::digest::sha256(&bytes);
         self.mine.lock().insert(sha256.clone(), bytes);
         Ok(sha256)
     }

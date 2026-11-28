@@ -93,10 +93,7 @@ fn program() -> (tempfile::TempDir, PathBuf, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail");
     std::fs::write(&path, b"a module").unwrap();
-    let sha: String = <sha2::Sha256 as sha2::Digest>::digest(b"a module")
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let sha = pcx_module_api::digest::sha256(b"a module");
     (dir, path, sha)
 }
 

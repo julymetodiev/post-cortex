@@ -32,7 +32,6 @@ fn base_python() -> (PathBuf, Vec<PathBuf>) {
 
 /// A tar of `files`, and its hash.
 fn bundle(files: &[(&str, &str)]) -> (Vec<u8>, String) {
-    use sha2::Digest;
     let mut builder = tar::Builder::new(Vec::new());
     for (name, text) in files {
         let mut header = tar::Header::new_gnu();
@@ -43,10 +42,7 @@ fn bundle(files: &[(&str, &str)]) -> (Vec<u8>, String) {
             .unwrap();
     }
     let bytes = builder.into_inner().unwrap();
-    let digest = sha2::Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let digest = pcx_module_api::digest::sha256(&bytes);
     (bytes, digest)
 }
 

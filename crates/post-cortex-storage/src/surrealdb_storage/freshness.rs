@@ -96,20 +96,6 @@ impl FreshnessStore for SurrealDBStorage {
             .await
     }
 
-    async fn check_freshness(
-        &self,
-        entry_id: &str,
-        file_hash: &[u8],
-    ) -> PortResult<FreshnessEntry> {
-        self.breaker
-            .guard(async {
-                Ok(self
-                    .check_freshness_semantic(entry_id, file_hash, None, None)
-                    .await?)
-            })
-            .await
-    }
-
     async fn invalidate_source(
         &self,
         scope: InvalidationScope,

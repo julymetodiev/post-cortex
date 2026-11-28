@@ -7,7 +7,6 @@
 
 use std::fmt;
 
-use pcx_module_api::text::clip;
 use pcx_team::{Class, Refusal, Stakes};
 
 /// The module's id, and the prefix of its document kinds.
@@ -258,57 +257,14 @@ pub fn may_move<'a>(
     }
 }
 
-/// A comment on `task` saying `text` with `attachments`, answering
-/// `answers`.
-///
-/// # Errors
-/// An empty text.
-pub fn comment(
-    task: &str,
-    text: &str,
-    answers: Option<String>,
-    attachments: Vec<Attachment>,
-) -> Result<Comment, Broken> {
-    let text = said("text", text)?;
-    let first = text.lines().next().unwrap_or(text);
-    Ok(Comment {
-        task: task.to_string(),
-        answers,
-        title: clip(first, TITLE_CHARS),
-        attachments,
-    })
-}
-
-/// `decided_by`'s decision on `task`: `what`, `why`, risking `risk`; one
-/// that risks nothing needs no approval.
-///
-/// # Errors
-/// An empty what or why; no risk named.
-pub fn decide(
-    task: &str,
-    what: &str,
-    why: &str,
-    decided_by: &str,
-    risk: Risk,
-    stakes: Stakes,
-) -> Result<Decision, Broken> {
-    if risk == Risk::Unspecified {
-        return Err(Broken::Empty("risk"));
-    }
-    Ok(Decision {
-        task: task.to_string(),
-        what: said("what", what)?.to_string(),
-        why: said("why", why)?.to_string(),
-        decided_by: said("the decider", decided_by)?.to_string(),
-        risk: risk.into(),
-        approved_by: None,
-        stakes: Some(stakes),
-        held_because: None,
-        approval_note: None,
-        withdrawn: None,
-        declined_by: None,
-        decline_note: None,
-    })
+/// What a person adds to their answer to a decision: a note for the
+/// record and, approving it, the text they amended what it decided to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Verdict {
+    /// A note for the record; one that says nothing is none.
+    pub note: Option<String>,
+    /// The amended text; only an approval carries one.
+    pub amended: Option<String>,
 }
 
 /// Why a decision with a risk waits for a person.
@@ -349,17 +305,22 @@ pub fn policy(version: u64) -> String {
     format!("{POLICY}{version}")
 }
 
-/// `decision` with its approval revoked: it waits again.
+/// `decision` with its approval revoked: it waits again, its note and
+/// amended text gone.
 ///
 /// # Errors
-/// A decision that is not approved.
-pub fn revoke(decision: Decision) -> Result<Decision, Broken> {
+/// An amended text in `verdict`; a decision that is not approved.
+pub fn revoke(decision: Decision, verdict: Verdict) -> Result<Decision, Broken> {
+    if verdict.amended.is_some() {
+        return Err(Broken::AmendedOnlyApproving);
+    }
     if decision.approved_by.is_none() {
         return Err(Broken::NotApproved);
     }
     Ok(Decision {
         approved_by: None,
         approval_note: None,
+        amended: None,
         ..decision
     })
 }
@@ -386,53 +347,79 @@ pub fn withdraw(decision: Decision, by: &str, why: &str) -> Result<Decision, Bro
     })
 }
 
-/// `decision` declined by `by`, a person, with `note` for the record: it
-/// waits for no one and holds its task no more.
+/// `decision` declined by `by`, a person, with `verdict`'s note for the
+/// record (why): it waits for no one and holds its task no more.
 ///
 /// # Errors
-/// A decision that waits for no approval; an empty person.
-pub fn decline(decision: Decision, by: &str, note: Option<String>) -> Result<Decision, Broken> {
+/// An amended text in `verdict`; a decision that waits for no approval;
+/// an empty person.
+pub fn decline(decision: Decision, by: &str, verdict: Verdict) -> Result<Decision, Broken> {
+    if verdict.amended.is_some() {
+        return Err(Broken::AmendedOnlyApproving);
+    }
     if !decision.pending() {
         return Err(Broken::NotPending);
     }
     let by = said("who declines", by)?.to_string();
-    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     Ok(Decision {
         declined_by: Some(by),
-        decline_note: note,
+        decline_note: noted(verdict.note),
         ..decision
     })
 }
 
-/// `decision` approved by `approver`, with `note` for the record.
+/// `decision` approved by `approver`, with `verdict`'s note for the record
+/// and the text it amended what was decided to.
 ///
 /// # Errors
-/// A decision that waits for no approval; an empty approver.
-pub fn approve(
-    decision: Decision,
-    approver: &str,
-    note: Option<String>,
-) -> Result<Decision, Broken> {
+/// A decision that waits for no approval; an empty approver; an amended
+/// text that says nothing.
+pub fn approve(decision: Decision, approver: &str, verdict: Verdict) -> Result<Decision, Broken> {
     if !decision.pending() {
         return Err(Broken::NotPending);
     }
     let approver = said("the approver", approver)?.to_string();
-    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let amended = match verdict.amended {
+        Some(text) => Some(said("the amended text", &text)?.to_string()),
+        None => None,
+    };
     Ok(Decision {
         approved_by: Some(approver),
-        approval_note: note,
+        approval_note: noted(verdict.note),
+        amended,
         ..decision
     })
+}
+
+/// A person's note, trimmed; one that says nothing is none.
+fn noted(note: Option<String>) -> Option<String> {
+    note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
+/// What the board's session records of `approved`'s approval: its note
+/// and the text it was amended to; none when it has neither.
+#[must_use]
+pub fn approval_record(approved: &Decision) -> Option<String> {
+    let amended = approved
+        .amended
+        .as_ref()
+        .map(|text| format!("Amended to: {text}"));
+    match (approved.approval_note.clone(), amended) {
+        (Some(note), Some(amended)) => Some(format!("{note}\n\n{amended}")),
+        (note, amended) => note.or(amended),
+    }
 }
 
 mod broken;
 mod plan;
 mod rank;
 mod short;
+mod talk;
 
 pub use broken::Broken;
 pub use plan::{Standing, dependencies, order, place, plan, standing};
 pub use short::{SHORT_ID, full, task_id};
+pub use talk::{OnTask, asked_by_run, comment, decide};
 
 #[cfg(test)]
 mod tests;

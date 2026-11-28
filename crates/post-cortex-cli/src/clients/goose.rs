@@ -154,19 +154,7 @@ fn has_extension(yaml: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn ctx(dir: &Path) -> SetupContext {
-        SetupContext {
-            project_dir: dir.to_path_buf(),
-            session_id: "S1".into(),
-            workspace_id: "W1".into(),
-            daemon_url: "http://127.0.0.1:3737".into(),
-            capture: true,
-            profile: "self".into(),
-            remote: false,
-            global: false,
-        }
-    }
+    use crate::clients::common::support::test_ctx;
 
     #[test]
     fn install_writes_agents_md_and_never_touches_yaml() {
@@ -175,7 +163,7 @@ mod tests {
         let config = home.path().join("config.yaml");
         let yaml = "GOOSE_PROVIDER: openai\nextensions:\n  developer:\n    enabled: true\n    type: builtin\n";
         std::fs::write(&config, yaml).unwrap();
-        let ctx = ctx(project.path());
+        let ctx = test_ctx(project.path(), true);
 
         let lines = install_at(&ctx, &config).unwrap();
         assert!(lines[0].contains("Created: AGENTS.md"));
@@ -205,7 +193,11 @@ mod tests {
     #[test]
     fn missing_config_reports_how_to_add() {
         let project = tempfile::tempdir().unwrap();
-        let lines = install_at(&ctx(project.path()), &project.path().join("nope.yaml")).unwrap();
+        let lines = install_at(
+            &test_ctx(project.path(), true),
+            &project.path().join("nope.yaml"),
+        )
+        .unwrap();
         assert!(lines[1].contains("goose configure"));
     }
 
@@ -223,7 +215,7 @@ mod tests {
     #[test]
     fn mcp_config_is_an_extensions_entry() {
         let dir = tempfile::tempdir().unwrap();
-        let text = mcp_config(&ctx(dir.path()));
+        let text = mcp_config(&test_ctx(dir.path(), true));
         assert!(text.starts_with("# Add under `extensions:` in ~/.config/goose/config.yaml"));
         assert!(text.contains("  post-cortex:\n    enabled: true\n    type: streamable_http\n"));
         assert!(text.contains("    uri: http://127.0.0.1:3737/mcp\n"));
@@ -237,7 +229,7 @@ mod tests {
     #[test]
     fn remote_mcp_config_is_a_stdio_extension_without_a_token() {
         let dir = tempfile::tempdir().unwrap();
-        let text = mcp_config(&crate::clients::common::remote(ctx(dir.path())));
+        let text = mcp_config(&crate::clients::common::remote(test_ctx(dir.path(), true)));
         assert!(text.contains("    type: stdio\n"), "{text}");
         assert!(text.contains("    cmd: \"pcx\"\n"), "{text}");
         assert!(

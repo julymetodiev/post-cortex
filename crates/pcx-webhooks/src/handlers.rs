@@ -10,7 +10,7 @@ use post_cortex_proto::webhooks::{ReceiveRequest, ReceiveResponse};
 use tonic::{Request, Response, Status};
 
 use crate::adapters::HostWorld;
-use crate::module::{Shared, running};
+use crate::module::Shared;
 use crate::service::Service;
 
 /// The service's handlers.
@@ -26,7 +26,7 @@ impl Webhooks for Handlers {
         request: Request<ReceiveRequest>,
     ) -> Result<Response<ReceiveResponse>, Status> {
         let scope = Scope::of(&request)?;
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         // One request at a time: a group's incident is added once.
         let _one = running.one.lock().await;
         let world = HostWorld::new(running.channel.clone(), scope);

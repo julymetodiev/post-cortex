@@ -7,12 +7,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::sandbox::Sandbox;
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleHost, ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleHost, ModuleKind,
 };
 use post_cortex_proto::tools_fs::files_server::FilesServer;
 
@@ -21,20 +19,14 @@ use crate::specs;
 
 /// The module's host handle, shared by the module and its service; none
 /// until it starts.
-pub type Shared = Arc<Mutex<Option<Arc<dyn ModuleHost>>>>;
+pub type Shared = pcx_module_api::Slot<Arc<dyn ModuleHost>>;
 
 /// The sandbox of the running module of `shared`.
 ///
 /// # Errors
-/// `FailedPrecondition` before it starts; the host gives it no sandbox.
+/// `Unavailable` before it starts; the host gives it no sandbox.
 pub async fn sandbox(shared: &Shared) -> Result<Arc<dyn Sandbox>, ModuleError> {
-    let host = shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::FailedPrecondition,
-            "tools-fs has not started",
-        )
-    })?;
-    host.sandbox().await
+    shared.get()?.sandbox().await
 }
 
 /// The `tools-fs` module.
@@ -48,13 +40,14 @@ impl FsModule {
     pub const ID: &'static str = "tools-fs";
 
     /// The module.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description: "Reads and writes files under the roots it is granted.".to_string(),
                 id: Self::ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::Filesystem.into()],
@@ -63,14 +56,8 @@ impl FsModule {
                 rpcs: specs::rpcs(),
                 ..Manifest::default()
             },
-            host: Shared::default(),
+            host: Shared::new(Self::ID),
         }
-    }
-}
-
-impl Default for FsModule {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -81,29 +68,18 @@ impl Module for FsModule {
     }
 
     async fn start(&self, ctx: HostContext) -> Result<(), ModuleError> {
-        *self.host.lock() = Some(ctx.host);
+        self.host.put(ctx.host);
         Ok(())
     }
 
     /// Its `pcx.tools.fs.v1.Files` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.host),
+            shared: self.host.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(FilesServer::new(
             handlers,
         ))))
-    }
-
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("tools-fs serves no resource {uri}"),
-        ))
     }
 
     async fn stop(&self) -> Result<(), ModuleError> {

@@ -98,12 +98,15 @@ async fn the_client_sends_to_the_checked_address_and_reads_the_answer() {
         ..HttpRequest::default()
     };
     let planned = plan(&request, &s, false, None).unwrap();
-    let received = Reqwest.send(&planned, &[at], 1 << 20).await.unwrap();
+    let received = Reqwest::new("1.2.3")
+        .send(&planned, &[at], 1 << 20)
+        .await
+        .unwrap();
     assert_eq!(received.status, 200);
     let body: serde_json::Value = serde_json::from_slice(&received.body).unwrap();
     assert_eq!(
         body,
-        serde_json::json!({ "auth": "Bearer tok", "agent": format!("pcx-http/{}", env!("CARGO_PKG_VERSION")), "body": "hi" })
+        serde_json::json!({ "auth": "Bearer tok", "agent": "pcx-http/1.2.3", "body": "hi" })
     );
 }
 
@@ -118,6 +121,9 @@ async fn a_body_above_the_limit_is_refused() {
         ..HttpRequest::default()
     };
     let planned = plan(&request, &s, true, None).unwrap();
-    let refused = Reqwest.send(&planned, &[at], 2 << 20).await.unwrap_err();
+    let refused = Reqwest::new("1.2.3")
+        .send(&planned, &[at], 2 << 20)
+        .await
+        .unwrap_err();
     assert_eq!(refused.kind, ModuleErrorKind::ResourceExhausted);
 }

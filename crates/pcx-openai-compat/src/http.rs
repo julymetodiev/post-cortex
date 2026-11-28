@@ -37,6 +37,23 @@ pub struct Codes {
 }
 
 impl Codes {
+    /// The codes of each failure, as a provider's catalog lists them.
+    #[must_use]
+    pub fn new(
+        context_too_long: &[&str],
+        rate_limited: &[&str],
+        overloaded: &[&str],
+        quota_exhausted: &[&str],
+    ) -> Self {
+        let owned = |codes: &[&str]| codes.iter().map(|c| (*c).to_string()).collect();
+        Self {
+            context_too_long: owned(context_too_long),
+            rate_limited: owned(rate_limited),
+            overloaded: owned(overloaded),
+            quota_exhausted: owned(quota_exhausted),
+        }
+    }
+
     /// The failure an error object (`{code, message}`) names, sent with
     /// HTTP `status` (none: within the stream).
     #[must_use]

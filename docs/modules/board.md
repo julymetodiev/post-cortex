@@ -8,6 +8,9 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
     the tasks it waits on, its rank in its column, its images), `board/comment` (its task, the
     comment it answers, the text; W24: its images), `board/decision` (its task, what was decided
     and why, who decided, the risk: `none`, `code`, `money` or `data`, and who approved it).
+    A comment and a decision also name their task's board (`board`, owner 2026-11-21,
+    cf1763e8), so a board's listing reads its own board's, not the workspace's: one written
+    before that is given its task's board once, when the module starts.
   - Moving, assigning or editing a task writes its next version; two agents moving one task at
     once get a conflict, not a fork. A comment or a decision is a new document; a decision
     also writes a `decision_made` record to memory, so it joins the graph and the knowledge an
@@ -98,7 +101,8 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
       `comment` takes `attachments`; every answer of a task (`TaskRecord`) carries what waits
       on it, whether it is ready and, for a plan, its progress, and how many comments it has
       and the pending decision that holds it (`comments`, `held_by`), worked out from the
-      board's documents, not stored; `task_list` answers a board's tasks in its columns'
+      board's documents (its tasks, and the comments and decisions that name the board), not
+      stored; `task_list` answers a board's tasks in its columns'
       order, each column by rank.
     - *Approvals* (the canvas's `Approvals`): `decision_list` (`ListDecisions`, visibility
       `app`) answers the workspace's decisions of every board, waiting for a person or
@@ -108,10 +112,10 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
       (`revoke_approval`). *A person declines* a decision that waits (owner 2026-11-11: an
       ops action declined in Telegram kept waiting and held its target; Decline was only a
       comment): `DeclineDecision`, a person's only as approving is, from the version read and
-      with an optional note (`Decision.declined_by`, `decline_note`). A declined decision
+      with an optional note, why (`Decision.declined_by`, `decline_note`). A declined decision
       stays in its task's thread, holds its task no more, cannot be approved and is not
       listed; the board emits `board.decision_declined` (`DecisionDeclined`: the decision,
-      its task, who declined), and who asked it gives up what it asked for (`ops.md`,
+      its task, who declined, and why: `note`), and who asked it gives up what it asked for (`ops.md`,
       `workflow.md`, `dynamic.md`): to ask again is a new decision. Its author withdraws a
       decision that waits (`withdraw_decision`, with why, owner 2026-11-10: a workflow's run
       that ended): it stays in its task's thread as withdrawn (`Decision.withdrawn`), holds
@@ -121,7 +125,18 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
       class it does not trust, a protected or untrusted branch, over a money limit, data that
       cannot be undone, ...), or the author is in no team. An approval may carry a note for the
       record (`DecisionRequest.note`, kept as `Decision.approval_note` and recorded in the
-      board's session as a `decision_made` record "Approved: <what>").
+      board's session as a `decision_made` record "Approved: <what>"). *A person amends* what
+      they approve (owner 2026-11-20: a draft corrected before it goes out):
+      `DecisionRequest.amended`, only on `ApproveDecision` (on a refusal or a revocation it
+      is refused, `InvalidArgument`, as is an amended text that says nothing), kept as
+      `Decision.amended`, recorded with the note ("Amended to: <text>") and carried by
+      `board.decision_approved` (`DecisionApproved.amended`); a revocation drops it, and the
+      team's policy never amends. Who asked reads it (`workflow.md`: `steps.<approval>.amended`).
+      *A workflow's decision names its run* (owner 2026-11-20: a channel shows it and links
+      to it): `DecideRequest.run`, kept as `Decision.run`, only when the workflow module
+      calls, as the host names the caller (`Scope.caller_module`; another caller's is
+      refused, `InvalidArgument`; empty: none); the engine's `approval` block sets it, and
+      the decision's author is the run's `workflow:<name>`.
     - *Dialogs* (the canvas's `BoardDialogs`): a new task (its title, text, plan, assignee,
       what it waits on, priority, labels, images), approving a decision (what it holds and
       what the policy says, a note for the record) and a new board (its columns in order,

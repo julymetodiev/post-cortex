@@ -4,3 +4,4 @@
 # on the owner's word, for a reason that is a fact. scripts/check_deps.py
 # fails on a line that no longer holds anything back.
 cargo bincode 2.0.1 bincode 3.0.0 (2025-12-16) is only a compile_error!: the project ended and 2.0.1 is its last release that builds; replacing bincode is a migration of the stored RocksDB data (owner 2026-11-17)
+cargo model2vec-rs 0.4 model2vec-rs 0.5.0 makes the vectors every memory is searched by: the stored vectors are checked against real data in their own task before it is taken (CLAUDE.md, LAW: every dependency, point 4; owner 2026-11-20; board pcx, task 61506ece)

@@ -76,30 +76,13 @@ pub fn mcp_config(ctx: &SetupContext) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clients::common::support::{read_json, test_ctx};
     use crate::clients::common::{cloud_args, remote};
-    use std::path::Path;
-
-    fn ctx(dir: &Path) -> SetupContext {
-        SetupContext {
-            project_dir: dir.to_path_buf(),
-            session_id: "S1".into(),
-            workspace_id: "W1".into(),
-            daemon_url: "http://127.0.0.1:3737".into(),
-            capture: true,
-            profile: "self".into(),
-            remote: false,
-            global: false,
-        }
-    }
-
-    fn read_json(path: &Path) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-    }
 
     #[test]
     fn install_writes_mcp_json_and_agents_md_once() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ctx(dir.path());
+        let ctx = test_ctx(dir.path(), true);
         assert_eq!(
             install(&ctx).unwrap(),
             vec![
@@ -136,8 +119,8 @@ mod tests {
     #[test]
     fn remote_install_writes_the_stdio_entry_and_no_token() {
         let dir = tempfile::tempdir().unwrap();
-        install(&ctx(dir.path())).unwrap();
-        install(&remote(ctx(dir.path()))).unwrap();
+        install(&test_ctx(dir.path(), true)).unwrap();
+        install(&remote(test_ctx(dir.path(), true))).unwrap();
         let text = std::fs::read_to_string(dir.path().join(MCP_JSON)).unwrap();
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
@@ -150,7 +133,7 @@ mod tests {
     #[test]
     fn install_keeps_other_servers() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ctx(dir.path());
+        let ctx = test_ctx(dir.path(), true);
         std::fs::create_dir_all(dir.path().join(".roo")).unwrap();
         std::fs::write(
             ctx.project(MCP_JSON),
@@ -167,7 +150,7 @@ mod tests {
     #[test]
     fn broken_mcp_json_is_skipped_and_left_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ctx(dir.path());
+        let ctx = test_ctx(dir.path(), true);
         std::fs::create_dir_all(dir.path().join(".roo")).unwrap();
         std::fs::write(ctx.project(MCP_JSON), "{ // mine\n}").unwrap();
         let lines = install(&ctx).unwrap();
@@ -182,7 +165,7 @@ mod tests {
     #[test]
     fn mcp_config_is_a_comment_and_the_entry() {
         let dir = tempfile::tempdir().unwrap();
-        let text = mcp_config(&ctx(dir.path()));
+        let text = mcp_config(&test_ctx(dir.path(), true));
         assert!(text.starts_with("// Merge into .roo/mcp.json"));
         assert!(text.contains("${env:PC_AUTH_TOKEN} from"));
         let v: Value = serde_json::from_str(&text[text.find("\n{").unwrap()..]).unwrap();

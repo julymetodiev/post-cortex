@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agent;
+mod answered;
 pub mod bus;
 pub mod context;
 mod daily;
@@ -25,9 +26,11 @@ mod module_available;
 mod remote;
 pub mod sandbox;
 mod serve;
+mod slot;
 pub mod text;
 pub mod view;
 
+pub use answered::when_answered;
 pub use daily::daily;
 pub use hook::event_kind;
 pub use memory_write::{MEMORY_WRITE, MemoryWrite};
@@ -41,10 +44,12 @@ pub use pcx_module_core::{
     Manifest, MemoryFilter, ModuleError, ModuleErrorKind, ModuleKind, OFFLINE_METADATA, Outcome,
     PersonRole, Prompt, PromptArgument, PromptContent, PromptMessage, PromptRole, Resource, Rpc,
     SOCKET_ENV, SchemaError, Scope, ServeError, Subscription, ToolOutput, ToolSpec, Visibility,
-    agent_may_call, channel, compatible, data_matches, descriptors, effect_from_wire, grpc, json,
-    metadata, name, narrower, rpc_tool, uses,
+    agent_may_call, channel, compatible, data_matches, descriptors, digest, document_kind,
+    effect_from_wire, grpc, json, metadata, name, narrower, request_scope, rpc, rpc_path, rpc_tool,
+    rpcs, uses,
 };
 pub use serve::{main, serve};
+pub use slot::{Slot, Stop};
 
 #[cfg(test)]
 mod tests;

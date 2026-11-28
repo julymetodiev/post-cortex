@@ -12,7 +12,6 @@ use std::fmt;
 
 use post_cortex_proto::board::{AddTaskRequest, Board, Stage, TaskRecord, Thread};
 use post_cortex_proto::webhooks::{AlertmanagerWebhook, Source, SourceKind, WebhooksConfig};
-use sha2::{Digest, Sha256};
 
 /// The module's id.
 pub const MODULE_ID: &str = "webhooks";
@@ -199,8 +198,7 @@ pub fn heartbeat(source: &Source, hook: &AlertmanagerWebhook) -> bool {
 /// own key: the prefix and its number ([`episode_key`]).
 #[must_use]
 pub fn group_prefix(source: &str, group_key: &str) -> String {
-    let hash = Sha256::digest(group_key.as_bytes());
-    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = pcx_module_api::digest::sha256(group_key.as_bytes());
     format!("{source}:{}:", &hex[..KEY_DIGITS])
 }
 

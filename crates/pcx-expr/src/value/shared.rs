@@ -14,6 +14,17 @@ use cel_core::{MapKey, Value as Cel, ValueMap};
 
 use crate::value::Value;
 
+/// Item `index` of `items` as a value.
+///
+/// # Errors
+/// There is none, or it is no value here; why.
+pub fn item(items: &[Cel], index: usize) -> Result<Value, String> {
+    let item = items
+        .get(index)
+        .ok_or_else(|| format!("no item {index} of {}", items.len()))?;
+    Value::of_cel(item)
+}
+
 /// A list of values, shared.
 #[derive(Clone, PartialEq)]
 pub struct List(Arc<[Cel]>);
@@ -61,11 +72,7 @@ impl List {
     /// # Errors
     /// There is none, or it is no value here; why.
     pub fn get(&self, index: usize) -> Result<Value, String> {
-        let item = self
-            .0
-            .get(index)
-            .ok_or_else(|| format!("no item {index} of {}", self.0.len()))?;
-        Value::of_cel(item)
+        item(&self.0, index)
     }
 
     /// Its items in order.

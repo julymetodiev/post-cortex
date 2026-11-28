@@ -46,6 +46,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # The uncalled check of --new asks the call graph (latt, with rust-analyzer) about the
+      # items a change adds. A push to main adds none against itself and needs neither.
+      - name: Install latt
+        if: github.event_name == 'pull_request'
+        run: |
+          curl -fsSL -o latt.tar.gz https://github.com/julymetodiev/lantern-lattice/releases/download/v0.6.2/latt-v0.6.2-x86_64-unknown-linux-gnu.tar.gz
+          echo "00c3b32f094fe38a25052b422efbbb1958e83ae74986310242ab73cbebd4a94c  latt.tar.gz" | sha256sum -c -
+          tar -xzf latt.tar.gz --strip-components=1 latt-v0.6.2-x86_64-unknown-linux-gnu/latt
+          sudo install latt /usr/local/bin/latt
+          rm latt latt.tar.gz
+          rustup component add rust-analyzer rust-src
       - run: scripts/check-architecture.sh
       - run: scripts/check-architecture.sh --new "$(git merge-base HEAD origin/main)"
 

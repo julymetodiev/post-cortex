@@ -3,6 +3,7 @@
 
 //! Golden test: the JSON form of `pcx.module.v1` hook messages is the hook
 //! JSON of Claude Code and Codex (ARCHITECTURE section 7).
+#![cfg(test)]
 
 use post_cortex_proto::module::{Event, HookSpecificOutput, Outcome};
 use serde_json::{Value, json};

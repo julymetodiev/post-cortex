@@ -17,7 +17,7 @@ use pcx_module_api::Effect;
 use post_cortex_proto::workflow::{Block, Failure, block::Kind, wait};
 use prost_reflect::DynamicMessage;
 
-use crate::domain::data::Data;
+use crate::domain::data::{Data, gave};
 use crate::domain::fill;
 use crate::domain::graph::{self, INVALID, NEXT};
 use crate::domain::retry::{failure, kinds};
@@ -260,7 +260,7 @@ fn worked(plan: &Plan<'_>, block: &Block, values: &Values) -> Result<Work, Failu
         }
         Some(Kind::Branch(_)) => match value("branch.condition")? {
             Expr::Bool(holds) => done(Expr::Bool(holds), if holds { "then" } else { "else" }),
-            other => return Err(not(&other, "bool")),
+            other => return Err(gave(&other, "bool")),
         },
         Some(Kind::Switch(switch)) => {
             for n in 0..switch.cases.len() {
@@ -270,7 +270,7 @@ fn worked(plan: &Plan<'_>, block: &Block, values: &Values) -> Result<Work, Failu
                         return Ok(done(Expr::Int(n as i64), &format!("case:{n}")));
                     }
                     Expr::Bool(false) => {}
-                    other => return Err(not(&other, "bool")),
+                    other => return Err(gave(&other, "bool")),
                 }
             }
             done(Expr::Int(-1), "default")
@@ -279,7 +279,7 @@ fn worked(plan: &Plan<'_>, block: &Block, values: &Values) -> Result<Work, Failu
             Expr::List(items) => Work::Open {
                 input: Expr::List(items),
             },
-            other => return Err(not(&other, "list")),
+            other => return Err(gave(&other, "list")),
         },
         Some(Kind::Parallel(_)) => Work::Open { input: Expr::Null },
         Some(Kind::Wait(w)) => match &w.until {
@@ -294,7 +294,7 @@ fn worked(plan: &Plan<'_>, block: &Block, values: &Values) -> Result<Work, Failu
             },
             Some(wait::Until::At(_)) => match value("wait.at")? {
                 Expr::Timestamp(until) => Work::Sleep { until },
-                other => return Err(not(&other, "timestamp")),
+                other => return Err(gave(&other, "timestamp")),
             },
             Some(wait::Until::Event(_)) => Work::Event {
                 until: w
@@ -313,7 +313,7 @@ fn worked(plan: &Plan<'_>, block: &Block, values: &Values) -> Result<Work, Failu
             } else {
                 match value("approval.task")? {
                     Expr::String(task) => Some(task.to_string()),
-                    other => return Err(not(&other, "string")),
+                    other => return Err(gave(&other, "string")),
                 }
             },
             person: approval.person,
@@ -342,14 +342,6 @@ fn worked(plan: &Plan<'_>, block: &Block, values: &Values) -> Result<Work, Failu
 /// An expression's failure.
 fn expression(e: pcx_expr::ExprError) -> Failure {
     failure(kinds::EXPRESSION, &e.to_string())
-}
-
-/// A value that is not the type `wanted`.
-fn not(value: &Expr, wanted: &str) -> Failure {
-    failure(
-        kinds::EXPRESSION,
-        &format!("gave a {}, not a {wanted}", value.ty()),
-    )
 }
 
 /// A proto duration as chrono's.

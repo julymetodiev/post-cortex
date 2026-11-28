@@ -15,7 +15,7 @@ use post_cortex_proto::discord::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::module::{Shared, running};
+use crate::module::Shared;
 
 /// The services' handlers.
 #[derive(Clone)]
@@ -27,7 +27,7 @@ pub struct Handlers {
 #[tonic::async_trait]
 impl Channel for Handlers {
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         let message_id = running
             .service()?
@@ -40,7 +40,7 @@ impl Channel for Handlers {
 #[tonic::async_trait]
 impl Discord for Handlers {
     async fn post(&self, request: Request<PostRequest>) -> Result<Response<Posted>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         let message_id = running
             .service()?
@@ -50,7 +50,7 @@ impl Discord for Handlers {
     }
 
     async fn reply(&self, request: Request<ReplyRequest>) -> Result<Response<Posted>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         let message_id = running
             .service()?
@@ -68,7 +68,7 @@ impl Discord for Handlers {
         &self,
         request: Request<GiveRoleRequest>,
     ) -> Result<Response<GiveRoleResponse>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         running
             .service()?
@@ -81,7 +81,7 @@ impl Discord for Handlers {
         &self,
         request: Request<TagPostRequest>,
     ) -> Result<Response<TagPostResponse>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         running
             .service()?
@@ -94,7 +94,7 @@ impl Discord for Handlers {
         &self,
         request: Request<TimeoutRequest>,
     ) -> Result<Response<TimeoutResponse>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         let until = running
             .service()?
@@ -109,7 +109,7 @@ impl Discord for Handlers {
         &self,
         request: Request<LockThreadRequest>,
     ) -> Result<Response<LockThreadResponse>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         running
             .service()?
             .lock_thread(&request.into_inner().thread_id)
@@ -118,7 +118,7 @@ impl Discord for Handlers {
     }
 
     async fn ban(&self, request: Request<BanRequest>) -> Result<Response<BanResponse>, Status> {
-        let running = running(&self.shared)?;
+        let running = self.shared.get()?;
         let request = request.into_inner();
         running
             .service()?
@@ -131,6 +131,6 @@ impl Discord for Handlers {
         &self,
         _request: Request<StatusRequest>,
     ) -> Result<Response<ServerStatus>, Status> {
-        Ok(Response::new(running(&self.shared)?.status()))
+        Ok(Response::new(self.shared.get()?.status()))
     }
 }

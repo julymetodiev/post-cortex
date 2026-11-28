@@ -9,12 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use pcx_documents::SharedDocuments;
 use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::{
-    API_VERSION, Capability, Event, HostContext, Manifest, Module, ModuleError, ModuleErrorKind,
-    ModuleKind, Outcome, Resource, Scope,
+    API_VERSION, Capability, HostContext, Manifest, Module, ModuleError, ModuleKind, Scope,
 };
 use post_cortex_proto::http::http_server::HttpServer;
 use post_cortex_proto::http::{HttpConfig, Preset};
@@ -44,6 +42,8 @@ pub struct Running {
     pub channel: GrpcChannel,
     /// The day's count and the requests in flight.
     pub gates: Gates,
+    /// The client, naming the module's release.
+    pub client: Reqwest,
     stop: CancellationToken,
 }
 
@@ -75,7 +75,7 @@ impl Running {
             docs,
             clock: &SystemClock,
             resolver: &SystemResolver,
-            client: &Reqwest,
+            client: &self.client,
             settings: &self.settings,
             built_in: &self.built_in,
             gates: &self.gates,
@@ -107,19 +107,13 @@ impl Running {
 
 /// The running module, shared by the module and its service; none until
 /// it starts.
-pub type Shared = Arc<Mutex<Option<Arc<Running>>>>;
+pub type Shared = pcx_module_api::Slot<Arc<Running>>;
 
-/// The running module of `shared`.
-///
-/// # Errors
-/// `Unavailable` before it starts.
-pub fn running(shared: &Shared) -> Result<Arc<Running>, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(
-            ModuleErrorKind::Unavailable,
-            "the http module has not started",
-        )
-    })
+impl pcx_module_api::Stop for Running {
+    /// End what it started: its tasks end with its token.
+    fn stop(&self) {
+        self.stop.cancel();
+    }
 }
 
 /// The `http` module.
@@ -139,13 +133,14 @@ impl HttpModule {
 
     /// The module; `public_only`: it refuses a configuration that reaches
     /// private networks.
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
     #[must_use]
-    pub fn new(public_only: bool) -> Self {
+    pub fn new(version: &str, public_only: bool) -> Self {
         Self {
             manifest: Manifest {
                 description: "Calls of outside HTTP APIs through connections that keep the organisation’s credentials, each call kept in a log.".to_string(),
                 id: MODULE_ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::WriteMemory.into(), Capability::Network.into()],
@@ -158,7 +153,7 @@ impl HttpModule {
                 ..Manifest::default()
             },
             public_only,
-            running: Shared::default(),
+            running: Shared::new(Self::ID),
         }
     }
 }
@@ -182,40 +177,26 @@ impl Module for HttpModule {
             built_in: adapters::built_in()?,
             channel: ctx.channel,
             gates: Gates::default(),
+            client: Reqwest::new(&self.manifest.version),
             stop: CancellationToken::new(),
         });
         running.prune_daily();
-        if let Some(old) = self.running.lock().replace(running) {
-            old.stop.cancel();
-        }
+        self.running.start(running);
         Ok(())
     }
 
     /// Its `pcx.http.v1.Http` service.
     fn services(&self) -> Option<GrpcChannel> {
         let handlers = Handlers {
-            shared: Arc::clone(&self.running),
+            shared: self.running.clone(),
         };
         Some(grpc::routes(tonic::service::Routes::new(HttpServer::new(
             handlers,
         ))))
     }
 
-    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
-        Ok(Outcome::default())
-    }
-
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
-        Err(ModuleError::new(
-            ModuleErrorKind::NotFound,
-            format!("the http module serves no resource {uri}"),
-        ))
-    }
-
     async fn stop(&self) -> Result<(), ModuleError> {
-        if let Some(running) = self.running.lock().take() {
-            running.stop.cancel();
-        }
+        self.running.stop();
         Ok(())
     }
 }

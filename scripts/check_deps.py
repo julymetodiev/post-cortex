@@ -15,7 +15,9 @@ lock file git tracks there is checked:
   take a range, such as `windows-sys >=0.60.2, <0.62`, to the lowest copy;
   `cargo update` alone does not undo it);
 - package-lock.json: `npm outdated --all` finds no package below the release
-  its range wants, and no direct one below its latest release;
+  its range wants, and no direct one below its latest release (for one on a
+  pre-release line, the newest no less stable: never an alpha for a release
+  candidate; owner 2026-11-25);
 - uv.lock: `uv lock --upgrade --dry-run` updates nothing;
 - pubspec.lock: `flutter pub outdated` finds no package below its upgradable
   release, and no direct or dev one below its latest release;
@@ -192,11 +194,25 @@ def cargo_edges(lock):
     return sorted(set(found))
 
 
-def newest_npm(name, cwd):
-    """The highest version of `name` published on the registry."""
+def stability(version):
+    """How stable a release is: a release 3, a release candidate 2, a beta 1,
+    an alpha or any other pre-release (dev, canary, next...) 0."""
+    pre = version.lstrip("v").split("+")[0].partition("-")[2]
+    if not pre:
+        return 3
+    return {"rc": 2, "beta": 1}.get(re.match(r"[a-zA-Z]*", pre).group(0).lower(), 0)
+
+
+def newest_npm(name, current, cwd):
+    """The highest version of `name` published on the registry that is at
+    least as stable as `current` (owner 2026-11-25: never an alpha or another
+    less stable pre-release than the one taken: a release candidate line
+    moves to a newer candidate or a release, never to an alpha)."""
     out = run(["npm", "view", name, "versions", "--json"], cwd)
     start = out.find("[")
     versions = json.loads(out[start:out.rfind("]") + 1]) if start >= 0 else []
+    floor = stability(current)
+    versions = [v for v in versions if stability(v) >= floor]
     return max(versions, key=version_key) if versions else None
 
 
@@ -228,8 +244,8 @@ def npm(lock):
             if "-" in current:
                 # A pre-release line (DeepSeek Harness publishes under `next`):
                 # the `latest` tag can be older than it, so the newest release
-                # published is the one to compare with.
-                latest = newest_npm(name, cwd) or latest
+                # published, no less stable than it, is the one to compare with.
+                latest = newest_npm(name, current, cwd) or latest
             if latest and newer(latest, current):
                 majors[name] = (current, latest)
     return updates, majors

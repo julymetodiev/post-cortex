@@ -137,8 +137,9 @@ pub async fn api_health(State(state): State<Arc<ApiState>>) -> Json<HealthBody> 
     let payload = HealthBody {
         status: "ok",
         service: "post-cortex",
-        health: post_cortex_memory::tools::responses::HealthPayload::from(
+        health: post_cortex_memory::tools::responses::HealthPayload::new(
             state.memory.admin.health(),
+            state.build.version,
         ),
         modules: state.host.health().into_iter().map(Into::into).collect(),
     };

@@ -232,8 +232,7 @@ impl DocumentKey {
 
 impl fmt::Display for DocumentKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:", self.field)?;
-        self.digest.iter().try_for_each(|b| write!(f, "{b:02x}"))
+        write!(f, "{}:{}", self.field, hex::encode(self.digest))
     }
 }
 

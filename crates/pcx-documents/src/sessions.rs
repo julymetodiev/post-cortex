@@ -9,7 +9,6 @@ use pcx_module_api::grpc::GrpcChannel;
 use pcx_module_api::{ModuleError, Scope};
 use post_cortex_proto::pb::post_cortex_client::PostCortexClient;
 use post_cortex_proto::pb::{AddSessionToWorkspaceRequest, CreateSessionRequest};
-use tonic::Request;
 
 use crate::Sessions;
 
@@ -34,13 +33,6 @@ impl<'a> HostSessions<'a> {
             workspace,
         }
     }
-
-    /// `message` as a request in the call's scope.
-    fn request<T>(&self, message: T) -> Result<Request<T>, ModuleError> {
-        let mut request = Request::new(message);
-        self.scope.to_metadata(request.metadata_mut())?;
-        Ok(request)
-    }
 }
 
 #[async_trait]
@@ -49,14 +41,14 @@ impl Sessions for HostSessions<'_> {
     async fn create(&self, name: &str) -> Result<String, ModuleError> {
         let mut client = PostCortexClient::new(self.channel.clone());
         let created = client
-            .create_session(self.request(CreateSessionRequest {
+            .create_session(self.scope.request(CreateSessionRequest {
                 name: name.to_string(),
                 ..CreateSessionRequest::default()
             })?)
             .await?
             .into_inner();
         client
-            .add_session_to_workspace(self.request(AddSessionToWorkspaceRequest {
+            .add_session_to_workspace(self.scope.request(AddSessionToWorkspaceRequest {
                 workspace_id: self.workspace.to_string(),
                 session_id: created.session_id.clone(),
                 role: ROLE.to_string(),

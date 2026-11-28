@@ -94,30 +94,13 @@ pub fn mcp_config(ctx: &SetupContext) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clients::common::support::{read_json, test_ctx};
     use crate::clients::common::{BLOCK_BEGIN, BLOCK_END, cloud_args, remote};
-    use std::path::Path;
-
-    fn ctx(dir: &Path) -> SetupContext {
-        SetupContext {
-            project_dir: dir.to_path_buf(),
-            session_id: "S1".into(),
-            workspace_id: "W1".into(),
-            daemon_url: "http://127.0.0.1:3737".into(),
-            capture: false,
-            profile: "self".into(),
-            remote: false,
-            global: false,
-        }
-    }
-
-    fn read_json(path: &Path) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-    }
 
     #[test]
     fn install_writes_settings_and_agents_md_once() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ctx(dir.path());
+        let ctx = test_ctx(dir.path(), false);
         let lines = install(&ctx).unwrap();
         assert_eq!(
             lines,
@@ -155,8 +138,8 @@ mod tests {
     #[test]
     fn remote_install_writes_the_stdio_entry_and_no_token() {
         let dir = tempfile::tempdir().unwrap();
-        install(&ctx(dir.path())).unwrap();
-        install(&remote(ctx(dir.path()))).unwrap();
+        install(&test_ctx(dir.path(), false)).unwrap();
+        install(&remote(test_ctx(dir.path(), false))).unwrap();
         let text = std::fs::read_to_string(dir.path().join(SETTINGS)).unwrap();
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
@@ -172,7 +155,7 @@ mod tests {
     #[test]
     fn install_keeps_user_settings() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ctx(dir.path());
+        let ctx = test_ctx(dir.path(), false);
         std::fs::create_dir_all(dir.path().join(".zed")).unwrap();
         std::fs::write(
             ctx.project(SETTINGS),
@@ -196,7 +179,7 @@ mod tests {
     #[test]
     fn jsonc_settings_are_skipped_and_agents_md_still_written() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ctx(dir.path());
+        let ctx = test_ctx(dir.path(), false);
         std::fs::create_dir_all(dir.path().join(".zed")).unwrap();
         let jsonc = "// Folder-specific settings\n{\n  \"tab_size\": 2,\n}\n";
         std::fs::write(ctx.project(SETTINGS), jsonc).unwrap();
@@ -213,7 +196,7 @@ mod tests {
     #[test]
     fn a_rules_file_ahead_of_agents_md_is_reported() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ctx(dir.path());
+        let ctx = test_ctx(dir.path(), false);
         std::fs::write(ctx.project(".rules"), "be nice\n").unwrap();
         let lines = install(&ctx).unwrap();
         assert!(lines[1].contains("Zed reads .rules instead"), "{lines:?}");
@@ -224,7 +207,7 @@ mod tests {
 
         let plain = tempfile::tempdir().unwrap();
         std::fs::write(plain.path().join("CLAUDE.md"), "x\n").unwrap();
-        let ctx = self::ctx(plain.path());
+        let ctx = self::test_ctx(plain.path(), false);
         let lines = install(&ctx).unwrap();
         assert_eq!(lines[1], "  Created: AGENTS.md");
     }
@@ -232,7 +215,7 @@ mod tests {
     #[test]
     fn mcp_config_is_a_comment_and_the_entry() {
         let dir = tempfile::tempdir().unwrap();
-        let text = mcp_config(&ctx(dir.path()));
+        let text = mcp_config(&test_ctx(dir.path(), false));
         assert!(text.starts_with("// Merge into .zed/settings.json"));
         let json_start = text.find('{').unwrap();
         let v: Value = serde_json::from_str(&text[json_start..]).unwrap();

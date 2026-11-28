@@ -20,12 +20,16 @@ message TelegramConfig {
   string approvals = 5 [(pcx.module.v1.setting) = { title: "Approvals chat", pattern: "[a-z0-9-]{1,64}", example: "ops" }];
   // The Bot API's URL; empty: https://api.telegram.org.
   string api_url = 6 [(pcx.module.v1.setting) = { title: "API URL", pattern: "https?://\\S+", example: "https://api.telegram.org" }];
+  // The app's address of the organisation, for a decision's link to the
+  // run that asks it (`<app_url>/<workspace>/workflows?w=<workflow>&run=<run>`);
+  // empty: no links.
+  string app_url = 7 [(pcx.module.v1.setting) = { title: "App URL", pattern: "https://\\S+", example: "https://app.pcx.is/acme" }];
 }
 
 // A chat of the bot.
 message Chat {
   // Its name, a destination (1 to 64 of a-z, 0-9, '-').
-  string name = 1 [(pcx.module.v1.setting) = { title: "Name", required: true, pattern: "[a-z0-9-]{1,64}", example: "ops" }];
+  string name = 1 [(pcx.module.v1.setting) = { title: "Name", required: true, key: true, pattern: "[a-z0-9-]{1,64}", example: "ops" }];
   // Its Telegram id (a group's is negative).
   int64 chat_id = 2 [(pcx.module.v1.setting) = { title: "Chat id", required: true }];
 }
@@ -34,8 +38,9 @@ message Chat {
 message Person {
   // Their Telegram user id.
   int64 telegram_id = 1 [(pcx.module.v1.setting) = { title: "Telegram user id", required: true }];
-  // The person, by the author name they act as.
-  string name = 2 [(pcx.module.v1.setting) = { title: "Name", required: true }];
+  // The person, by the author name they act as: one of the persons it
+  // acts for.
+  string name = 2 [(pcx.module.v1.setting) = { title: "Name", required: true, person: true }];
 }
 
 // ------------------------------------ the Bot API (its JSON, mirrored)
@@ -90,6 +95,8 @@ message Message {
   TelegramChat chat = 3;
   // Its text.
   string text = 4;
+  // The message it answers (a reply); unset: none.
+  Message reply_to_message = 5;
 }
 
 // A Telegram user.
@@ -135,7 +142,9 @@ message SendMessage {
   // The text.
   string text = 2;
   // Its buttons, as the JSON the Bot API reads (an array of rows cannot
-  // be a proto field): written by the adapter from `Button`s; empty: none.
+  // be a proto field): written by the adapter from `Button`s, or a
+  // question's `force_reply` (the reader's app opens a reply to it); empty:
+  // none.
   string reply_markup = 3;
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "pcx-board"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -11,9 +11,6 @@ keywords = ["pcx", "board", "tasks", "agents"]
 categories = ["development-tools"]
 documentation = "https://docs.rs/pcx-board"
 
-[[bin]]
-name = "pcx-board"
-path = "src/main.rs"
 
 [dependencies]
 pcx-module-api.workspace = true
@@ -31,12 +28,13 @@ async-trait.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# The module process (`pcx-board`): its runtime.
+# The module process (`pcx-board`): its runtime, and the token that stops
+# its own work at start.
 tokio.workspace = true
+tokio-util.workspace = true
 
 [dev-dependencies]
 pcx-host.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -178,6 +178,8 @@ the daemon never sees a session, a key or the organisation's other data.
     sessions answered within the reach;
   - REST (`reach::rest` on `/api/*`), its lists likewise;
   - the browser transfer's uploads (`reach::browser`);
+  - the transfer jobs (docs/memory.md): a call with a reach sees, reads and downloads only the
+    jobs of the workspaces it reaches;
   - a memory tool, from MCP or an agent's turn (`MemoryModule`, the scope's reach): MCP takes
     the reach of its request.
 - **A turn acts within the reach of whoever woke it**: a document's write keeps the reach of
@@ -200,8 +202,9 @@ the daemon never sees a session, a key or the organisation's other data.
   its conversation is a session of a workspace in the reach (the app starts one as a new
   session added to the workspace it is asked from).
 - So the gateway lets a grant limited to some workspaces call a module's gRPC service, a gRPC
-  list, an agent's turn (`RunTurn`, `CancelTurn`) and a module's tool over MCP: the memory
-  instance holds them to the reach.
+  list, an agent's turn (`RunTurn`, `CancelTurn`), a module's tool over MCP and the reads of
+  the transfer jobs (`GetTransfer`, `ListTransfers`, `ReadExport` and their browser routes):
+  the memory instance holds them to the reach.
 - **A module's data and the reach** (owner 2026-11-10: a person limited to some workspaces uses
   every module; prod, an Admin of one workspace was refused Chief, API, Workflows and Scheduler,
   whose data all lay in the one workspace their `workspace_id` setting names). Two kinds:

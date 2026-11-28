@@ -309,6 +309,36 @@ class PostCortexStub:
                 request_serializer=pcx__pb2.ImportChunk.SerializeToString,
                 response_deserializer=pcx__pb2.ImportResponse.FromString,
                 _registered_method=True)
+        self.StartExport = channel.unary_unary(
+                '/pcx.v1.PostCortex/StartExport',
+                request_serializer=pcx__pb2.ExportRequest.SerializeToString,
+                response_deserializer=pcx__pb2.TransferJob.FromString,
+                _registered_method=True)
+        self.StageImport = channel.stream_unary(
+                '/pcx.v1.PostCortex/StageImport',
+                request_serializer=pcx__pb2.ImportChunk.SerializeToString,
+                response_deserializer=pcx__pb2.StagedImport.FromString,
+                _registered_method=True)
+        self.StartImport = channel.unary_unary(
+                '/pcx.v1.PostCortex/StartImport',
+                request_serializer=pcx__pb2.StartImportRequest.SerializeToString,
+                response_deserializer=pcx__pb2.TransferJob.FromString,
+                _registered_method=True)
+        self.GetTransfer = channel.unary_unary(
+                '/pcx.v1.PostCortex/GetTransfer',
+                request_serializer=pcx__pb2.GetTransferRequest.SerializeToString,
+                response_deserializer=pcx__pb2.TransferJob.FromString,
+                _registered_method=True)
+        self.ListTransfers = channel.unary_unary(
+                '/pcx.v1.PostCortex/ListTransfers',
+                request_serializer=pcx__pb2.ListTransfersRequest.SerializeToString,
+                response_deserializer=pcx__pb2.ListTransfersResponse.FromString,
+                _registered_method=True)
+        self.ReadExport = channel.unary_stream(
+                '/pcx.v1.PostCortex/ReadExport',
+                request_serializer=pcx__pb2.ReadExportRequest.SerializeToString,
+                response_deserializer=pcx__pb2.ExportChunk.FromString,
+                _registered_method=True)
         self.FindProject = channel.unary_unary(
                 '/pcx.v1.PostCortex/FindProject',
                 request_serializer=pcx__pb2.FindProjectRequest.SerializeToString,
@@ -726,6 +756,51 @@ class PostCortexServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def StartExport(self, request, context):
+        """Transfer jobs (docs/memory.md): one at a time per instance, each run to
+        its end whatever happens to the call that started it.
+        Start an export; answers the job at once.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StageImport(self, request_iterator, context):
+        """Upload an archive in chunks (the settings of the first are ignored)
+        and keep it for an hour with its preview; nothing is written.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StartImport(self, request, context):
+        """Start the import of a staged archive; answers the job at once.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetTransfer(self, request, context):
+        """A job of the caller's.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListTransfers(self, request, context):
+        """The caller's jobs still kept, newest first.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ReadExport(self, request, context):
+        """The file of a done export, in chunks.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def FindProject(self, request, context):
         """--- Project lookup ---
         Where ResolveProject would put a project key, without creating
@@ -1051,6 +1126,36 @@ def add_PostCortexServicer_to_server(servicer, server):
                     servicer.Import,
                     request_deserializer=pcx__pb2.ImportChunk.FromString,
                     response_serializer=pcx__pb2.ImportResponse.SerializeToString,
+            ),
+            'StartExport': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartExport,
+                    request_deserializer=pcx__pb2.ExportRequest.FromString,
+                    response_serializer=pcx__pb2.TransferJob.SerializeToString,
+            ),
+            'StageImport': grpc.stream_unary_rpc_method_handler(
+                    servicer.StageImport,
+                    request_deserializer=pcx__pb2.ImportChunk.FromString,
+                    response_serializer=pcx__pb2.StagedImport.SerializeToString,
+            ),
+            'StartImport': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartImport,
+                    request_deserializer=pcx__pb2.StartImportRequest.FromString,
+                    response_serializer=pcx__pb2.TransferJob.SerializeToString,
+            ),
+            'GetTransfer': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetTransfer,
+                    request_deserializer=pcx__pb2.GetTransferRequest.FromString,
+                    response_serializer=pcx__pb2.TransferJob.SerializeToString,
+            ),
+            'ListTransfers': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListTransfers,
+                    request_deserializer=pcx__pb2.ListTransfersRequest.FromString,
+                    response_serializer=pcx__pb2.ListTransfersResponse.SerializeToString,
+            ),
+            'ReadExport': grpc.unary_stream_rpc_method_handler(
+                    servicer.ReadExport,
+                    request_deserializer=pcx__pb2.ReadExportRequest.FromString,
+                    response_serializer=pcx__pb2.ExportChunk.SerializeToString,
             ),
             'FindProject': grpc.unary_unary_rpc_method_handler(
                     servicer.FindProject,
@@ -2568,6 +2673,168 @@ class PostCortex:
             '/pcx.v1.PostCortex/Import',
             pcx__pb2.ImportChunk.SerializeToString,
             pcx__pb2.ImportResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartExport(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/pcx.v1.PostCortex/StartExport',
+            pcx__pb2.ExportRequest.SerializeToString,
+            pcx__pb2.TransferJob.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StageImport(request_iterator,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.stream_unary(
+            request_iterator,
+            target,
+            '/pcx.v1.PostCortex/StageImport',
+            pcx__pb2.ImportChunk.SerializeToString,
+            pcx__pb2.StagedImport.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartImport(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/pcx.v1.PostCortex/StartImport',
+            pcx__pb2.StartImportRequest.SerializeToString,
+            pcx__pb2.TransferJob.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetTransfer(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/pcx.v1.PostCortex/GetTransfer',
+            pcx__pb2.GetTransferRequest.SerializeToString,
+            pcx__pb2.TransferJob.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListTransfers(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/pcx.v1.PostCortex/ListTransfers',
+            pcx__pb2.ListTransfersRequest.SerializeToString,
+            pcx__pb2.ListTransfersResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReadExport(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/pcx.v1.PostCortex/ReadExport',
+            pcx__pb2.ReadExportRequest.SerializeToString,
+            pcx__pb2.ExportChunk.FromString,
             options,
             channel_credentials,
             insecure,

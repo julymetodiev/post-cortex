@@ -16,12 +16,23 @@ use reqwest::redirect::Policy;
 use crate::domain::request::{Method, Planned};
 use crate::ports::{Client, Received};
 
-/// What the client calls itself, unless a connection or a request says
-/// otherwise (GitHub refuses a request without one).
-const USER_AGENT: &str = concat!("pcx-http/", env!("CARGO_PKG_VERSION"));
-
 /// The client over reqwest.
-pub struct Reqwest;
+pub struct Reqwest {
+    /// What the client calls itself, unless a connection or a request says
+    /// otherwise (GitHub refuses a request without one).
+    user_agent: String,
+}
+
+impl Reqwest {
+    /// The client of the module of release `version`, which its
+    /// `User-Agent` names (`pcx-http/<version>`).
+    #[must_use]
+    pub fn new(version: &str) -> Self {
+        Self {
+            user_agent: format!("pcx-http/{version}"),
+        }
+    }
+}
 
 /// What went wrong with a request, without its URL or headers.
 fn failed(e: &reqwest::Error, what: &str) -> ModuleError {
@@ -65,7 +76,7 @@ impl Client for Reqwest {
         let client = reqwest::Client::builder()
             .redirect(Policy::none())
             .no_proxy()
-            .user_agent(USER_AGENT)
+            .user_agent(&self.user_agent)
             .timeout(request.timeout)
             .resolve_to_addrs(host, addresses)
             .build()

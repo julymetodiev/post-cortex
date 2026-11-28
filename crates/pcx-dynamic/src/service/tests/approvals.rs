@@ -56,6 +56,7 @@ async fn a_version_asked_about_no_more_has_its_decision_withdrawn() {
             decision: "decision-2".into(),
             task: "task-1".into(),
             approved_by: "ana".into(),
+            amended: None,
         })
         .await
         .unwrap();
@@ -80,6 +81,7 @@ async fn files_a_person_declined_do_not_run_and_are_asked_about_when_written_aga
             decision: "decision-1".into(),
             task: "task-1".into(),
             declined_by: "ana".into(),
+            note: None,
         })
         .await
         .unwrap();

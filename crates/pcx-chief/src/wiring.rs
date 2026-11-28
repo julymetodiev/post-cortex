@@ -10,7 +10,6 @@
 
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use pcx_documents::{HostDocuments, HostSessions, SharedDocuments};
 use pcx_module_api::agent::Turns;
 use pcx_module_api::grpc::GrpcChannel;
@@ -34,17 +33,7 @@ pub struct Running {
 
 /// The running chief, shared by the module and its turns; none until it
 /// starts.
-pub type Shared = Arc<Mutex<Option<Running>>>;
-
-/// The running chief of `shared`.
-///
-/// # Errors
-/// `FailedPrecondition` before it starts.
-pub fn running(shared: &Shared) -> Result<Running, ModuleError> {
-    shared.lock().clone().ok_or_else(|| {
-        ModuleError::new(ModuleErrorKind::FailedPrecondition, "chief has not started")
-    })
-}
+pub type Shared = pcx_module_api::Slot<Running>;
 
 /// The chief's ports for one call.
 pub struct Wired {

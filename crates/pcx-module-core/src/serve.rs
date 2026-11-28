@@ -236,7 +236,10 @@ struct Served {
 }
 
 /// The scope of a request, its deadline counted from now.
-fn scope(scope: Option<wire::Scope>) -> Result<Scope, Status> {
+///
+/// # Errors
+/// `InvalidArgument` when the request has no scope.
+pub fn request_scope(scope: Option<wire::Scope>) -> Result<Scope, Status> {
     let scope = scope.ok_or_else(|| Status::invalid_argument("the request has no scope"))?;
     // A dropped request cancels its handler; the token is the module's view.
     Ok(Scope::from_wire(
@@ -332,7 +335,7 @@ impl ModuleService for Served {
         &self,
         request: Request<wire::ListPromptsRequest>,
     ) -> Result<Response<wire::ListPromptsResponse>, Status> {
-        let scope = scope(request.into_inner().scope)?;
+        let scope = request_scope(request.into_inner().scope)?;
         let result = match self.process.prompts(&scope).await {
             Ok(prompts) => {
                 wire::list_prompts_response::Result::Prompts(wire::PromptList { prompts })
@@ -349,7 +352,7 @@ impl ModuleService for Served {
         request: Request<wire::GetPromptRequest>,
     ) -> Result<Response<wire::GetPromptResponse>, Status> {
         let request = request.into_inner();
-        let scope = scope(request.scope)?;
+        let scope = request_scope(request.scope)?;
         let result = match self
             .process
             .prompt(&scope, &request.name, &request.arguments)

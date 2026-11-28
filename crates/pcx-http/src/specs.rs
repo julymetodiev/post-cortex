@@ -5,8 +5,9 @@
 //! log's and presets' document kinds as its manifest declares them.
 
 use pcx_module_api::DocumentKind;
+use pcx_module_api::{Effect, Visibility};
 use post_cortex_proto::http::{Call, Preset};
-use post_cortex_proto::module::{Effect, Rpc, ToolVisibility};
+use post_cortex_proto::module::Rpc;
 use prost::Name;
 
 use crate::domain::{CALL_KIND, PRESET_KIND};
@@ -16,32 +17,51 @@ pub const SERVICE: &str = "pcx.http.v1.Http";
 
 /// Each RPC of the service, its tool name, its effect, and whether only a
 /// person calls it (the panel's test button).
-const RPCS: [(&str, &str, Effect, bool); 9] = [
-    ("Get", "http_get", Effect::Read, false),
-    ("Request", "http_request", Effect::External, false),
-    ("ListConnections", "http_connections", Effect::Read, false),
-    ("TestConnection", "http_test", Effect::Read, true),
-    ("ListPresets", "http_presets_list", Effect::Read, false),
-    ("GetPreset", "http_presets_get", Effect::Read, false),
-    ("SavePreset", "http_presets_save", Effect::Write, false),
-    ("DeletePreset", "http_presets_delete", Effect::Write, false),
-    ("ListLog", "http_log", Effect::Read, false),
+const RPCS: [(&str, &str, Visibility, Effect); 9] = [
+    ("Get", "http_get", Visibility::Both, Effect::Read),
+    (
+        "Request",
+        "http_request",
+        Visibility::Both,
+        Effect::External,
+    ),
+    (
+        "ListConnections",
+        "http_connections",
+        Visibility::Both,
+        Effect::Read,
+    ),
+    ("TestConnection", "http_test", Visibility::App, Effect::Read),
+    (
+        "ListPresets",
+        "http_presets_list",
+        Visibility::Both,
+        Effect::Read,
+    ),
+    (
+        "GetPreset",
+        "http_presets_get",
+        Visibility::Both,
+        Effect::Read,
+    ),
+    (
+        "SavePreset",
+        "http_presets_save",
+        Visibility::Both,
+        Effect::Write,
+    ),
+    (
+        "DeletePreset",
+        "http_presets_delete",
+        Visibility::Both,
+        Effect::Write,
+    ),
+    ("ListLog", "http_log", Visibility::Both, Effect::Read),
 ];
 
 /// Every RPC of the module, as its manifest names it.
 pub fn rpcs() -> Vec<Rpc> {
-    RPCS.iter()
-        .map(|(method, tool, effect, app)| Rpc {
-            method: format!("/{SERVICE}/{method}"),
-            tool: (*tool).to_string(),
-            visibility: if *app {
-                vec![ToolVisibility::App.into()]
-            } else {
-                Vec::new()
-            },
-            effect: (*effect).into(),
-        })
-        .collect()
+    pcx_module_api::rpcs(SERVICE, &RPCS)
 }
 
 /// Its kinds: a call titled by its method and host, kept out of search; a

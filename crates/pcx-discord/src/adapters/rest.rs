@@ -29,13 +29,6 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// again.
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
 
-/// What the bot calls itself, as Discord asks of a bot's `User-Agent`.
-const USER_AGENT: &str = concat!(
-    "DiscordBot (https://pcx.is, ",
-    env!("CARGO_PKG_VERSION"),
-    ")"
-);
-
 fn failed(kind: ModuleErrorKind, what: impl std::fmt::Display) -> ModuleError {
     ModuleError::new(kind, format!("Discord: {what}"))
 }
@@ -59,14 +52,16 @@ pub struct HttpRest {
 }
 
 impl HttpRest {
-    /// The bot of `token` at `api` (e.g. `https://discord.com/api/v10`).
+    /// The bot of `token` at `api` (e.g. `https://discord.com/api/v10`),
+    /// of the module of release `version`, which its `User-Agent` names as
+    /// Discord asks of a bot's.
     ///
     /// # Errors
     /// The HTTP client could not be made.
-    pub fn new(api: &str, token: &str) -> Result<Self, ModuleError> {
+    pub fn new(api: &str, token: &str, version: &str) -> Result<Self, ModuleError> {
         let http = reqwest::Client::builder()
             .timeout(TIMEOUT)
-            .user_agent(USER_AGENT)
+            .user_agent(format!("DiscordBot (https://pcx.is, {version})"))
             .build()
             .map_err(|e| failed(ModuleErrorKind::Unavailable, kind(&e)))?;
         Ok(Self {

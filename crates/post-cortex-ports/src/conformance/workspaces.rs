@@ -6,6 +6,7 @@
 //! racing an update never resurrects the workspace; an update changes only
 //! what it names.
 
+use crate::conformance::{Case, CaseError};
 use crate::storage::Stores;
 use post_cortex_core::workspace::{SessionRole, WorkspaceProject};
 use uuid::Uuid;
@@ -13,14 +14,20 @@ use uuid::Uuid;
 use crate::storage::StoredWorkspace;
 use crate::storage::WorkspaceUpdate;
 
-async fn stored(stores: &Stores, id: Uuid) -> Option<StoredWorkspace> {
-    stores
+async fn stored(stores: &Stores, id: Uuid) -> Result<Option<StoredWorkspace>, CaseError> {
+    Ok(stores
         .workspaces
         .list_workspaces()
-        .await
-        .unwrap()
+        .await?
         .into_iter()
-        .find(|w| w.id == id)
+        .find(|w| w.id == id))
+}
+
+/// Workspace `id`, which the case wrote.
+async fn present(stores: &Stores, id: Uuid) -> Result<StoredWorkspace, CaseError> {
+    stored(stores, id)
+        .await?
+        .ok_or(CaseError::Missing("workspace"))
 }
 
 fn sorted(mut members: Vec<(Uuid, SessionRole)>) -> Vec<(Uuid, SessionRole)> {
@@ -30,7 +37,7 @@ fn sorted(mut members: Vec<(Uuid, SessionRole)>) -> Vec<(Uuid, SessionRole)> {
 
 /// A restored workspace is stored as given; renaming it keeps its slug,
 /// creation time, projects, archive state, remote reranking and members.
-pub async fn saves_keep_the_creation_time(stores: &Stores) {
+pub async fn saves_keep_the_creation_time(stores: &Stores) -> Case {
     let (id, a, b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let workspace = StoredWorkspace {
         id,
@@ -46,12 +53,8 @@ pub async fn saves_keep_the_creation_time(stores: &Stores) {
         archived_at: Some(2_000),
         remote_rerank: true,
     };
-    stores
-        .workspaces
-        .restore_workspace(&workspace)
-        .await
-        .unwrap();
-    let got = stored(stores, id).await.unwrap();
+    stores.workspaces.restore_workspace(&workspace).await?;
+    let got = present(stores, id).await?;
     assert_eq!(got.created_at, 1_000);
     assert_eq!(got.slug, "kept");
     assert_eq!(got.archived_at, Some(2_000));
@@ -62,9 +65,8 @@ pub async fn saves_keep_the_creation_time(stores: &Stores) {
     stores
         .workspaces
         .save_workspace_metadata(id, "renamed", "not-this", "d2", &[])
-        .await
-        .unwrap();
-    let got = stored(stores, id).await.unwrap();
+        .await?;
+    let got = present(stores, id).await?;
     assert_eq!((got.name.as_str(), got.created_at), ("renamed", 1_000));
     assert_eq!(got.slug, "kept");
     assert_eq!(got.archived_at, Some(2_000));
@@ -76,61 +78,59 @@ pub async fn saves_keep_the_creation_time(stores: &Stores) {
         sessions: vec![(b, SessionRole::Shared)],
         ..workspace
     };
-    stores.workspaces.restore_workspace(&only_b).await.unwrap();
-    let got = stored(stores, id).await.unwrap();
+    stores.workspaces.restore_workspace(&only_b).await?;
+    let got = present(stores, id).await?;
     assert_eq!(got.sessions, [(b, SessionRole::Shared)]);
+    Ok(())
 }
 
 /// Sessions named on save become `Primary` members; existing members
 /// keep their role.
-pub async fn save_adds_members(stores: &Stores) {
+pub async fn save_adds_members(stores: &Stores) -> Case {
     let (id, a, b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     stores
         .workspaces
         .save_workspace_metadata(id, "ws", &id.to_string(), "", &[a])
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(
-        stored(stores, id).await.unwrap().sessions,
+        present(stores, id).await?.sessions,
         [(a, SessionRole::Primary)]
     );
     stores
         .workspaces
         .add_session_to_workspace(id, a, SessionRole::Related)
-        .await
-        .unwrap();
+        .await?;
     stores
         .workspaces
         .save_workspace_metadata(id, "ws", &id.to_string(), "", &[a, b])
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(
-        sorted(stored(stores, id).await.unwrap().sessions),
+        sorted(present(stores, id).await?.sessions),
         sorted(vec![(a, SessionRole::Related), (b, SessionRole::Primary)])
     );
+    Ok(())
 }
 
 /// A session cannot join a workspace that does not exist.
-pub async fn membership_needs_the_workspace(stores: &Stores) {
-    let err = stores
+pub async fn membership_needs_the_workspace(stores: &Stores) -> Case {
+    let joined = stores
         .workspaces
         .add_session_to_workspace(Uuid::new_v4(), Uuid::new_v4(), SessionRole::Primary)
-        .await
-        .unwrap_err();
-    assert!(err.is_not_found(), "{err:#}");
+        .await;
+    assert!(matches!(&joined, Err(e) if e.is_not_found()), "{joined:?}");
+    Ok(())
 }
 
 /// Delete racing an update and a membership (the adapters run them on
 /// separate threads): once all are done the
 /// workspace is gone and leaves no member behind.
-pub async fn delete_racing_updates_leaves_nothing(stores: &Stores) {
+pub async fn delete_racing_updates_leaves_nothing(stores: &Stores) -> Case {
     for _ in 0..40 {
         let (id, member) = (Uuid::new_v4(), Uuid::new_v4());
         stores
             .workspaces
             .save_workspace_metadata(id, "ws", &id.to_string(), "", &[])
-            .await
-            .unwrap();
+            .await?;
         let rename = WorkspaceUpdate {
             name: Some("renamed".into()),
             ..Default::default()
@@ -147,22 +147,22 @@ pub async fn delete_racing_updates_leaves_nothing(stores: &Stores) {
         // half-applied remains.
         if let Err(e) = deleted {
             assert!(retryable(&e), "{e:#}");
-            stores.workspaces.delete_workspace(id).await.unwrap();
+            stores.workspaces.delete_workspace(id).await?;
         }
         for result in [renamed, joined] {
             if let Err(e) = result {
                 assert!(e.is_not_found() || retryable(&e), "{e:#}");
             }
         }
-        assert!(stored(stores, id).await.is_none(), "resurrected");
+        assert!(stored(stores, id).await?.is_none(), "resurrected");
         // A membership written after the delete would show up here.
         stores
             .workspaces
             .save_workspace_metadata(id, "again", &id.to_string(), "", &[])
-            .await
-            .unwrap();
-        assert!(stored(stores, id).await.unwrap().sessions.is_empty());
+            .await?;
+        assert!(present(stores, id).await?.sessions.is_empty());
     }
+    Ok(())
 }
 
 fn retryable(err: &crate::PortError) -> bool {
@@ -172,25 +172,25 @@ fn retryable(err: &crate::PortError) -> bool {
 /// An update changes only what it names; the archive state, remote
 /// reranking (off for a new workspace), projects, members and creation
 /// time stay through renames and metadata saves.
-pub async fn updates_keep_the_rest_of_the_row(stores: &Stores) {
+pub async fn updates_keep_the_rest_of_the_row(stores: &Stores) -> Case {
     let (workspace, session) = (Uuid::new_v4(), Uuid::new_v4());
     let missing = stores
         .workspaces
         .update_workspace(workspace, &WorkspaceUpdate::default())
-        .await
-        .unwrap_err();
-    assert!(missing.is_not_found(), "{missing}");
+        .await;
+    assert!(
+        matches!(&missing, Err(e) if e.is_not_found()),
+        "{missing:?}"
+    );
 
     stores
         .workspaces
         .save_workspace_metadata(workspace, "ws", &workspace.to_string(), "d", &[])
-        .await
-        .unwrap();
+        .await?;
     stores
         .workspaces
         .add_session_to_workspace(workspace, session, SessionRole::Related)
-        .await
-        .unwrap();
+        .await?;
     let project = WorkspaceProject {
         key: "github.com/a/b".to_string(),
         session_id: session,
@@ -198,10 +198,13 @@ pub async fn updates_keep_the_rest_of_the_row(stores: &Stores) {
     stores
         .workspaces
         .save_workspace_projects(workspace, std::slice::from_ref(&project))
-        .await
-        .unwrap();
-    let stored = |all: Vec<StoredWorkspace>| all.into_iter().find(|w| w.id == workspace).unwrap();
-    let created = stored(stores.workspaces.list_workspaces().await.unwrap());
+        .await?;
+    let stored = |all: Vec<StoredWorkspace>| {
+        all.into_iter()
+            .find(|w| w.id == workspace)
+            .ok_or(CaseError::Missing("workspace"))
+    };
+    let created = stored(stores.workspaces.list_workspaces().await?)?;
     assert!(!created.remote_rerank);
     let created_at = created.created_at;
 
@@ -216,9 +219,8 @@ pub async fn updates_keep_the_rest_of_the_row(stores: &Stores) {
                 ..Default::default()
             },
         )
-        .await
-        .unwrap();
-    let ws = stored(stores.workspaces.list_workspaces().await.unwrap());
+        .await?;
+    let ws = stored(stores.workspaces.list_workspaces().await?)?;
     assert_eq!(
         (ws.name.as_str(), ws.description.as_str()),
         ("renamed", "d")
@@ -234,9 +236,8 @@ pub async fn updates_keep_the_rest_of_the_row(stores: &Stores) {
     stores
         .workspaces
         .save_workspace_metadata(workspace, "renamed", &workspace.to_string(), "d2", &[])
-        .await
-        .unwrap();
-    let ws = stored(stores.workspaces.list_workspaces().await.unwrap());
+        .await?;
+    let ws = stored(stores.workspaces.list_workspaces().await?)?;
     assert_eq!((ws.archived_at, ws.remote_rerank), (Some(42), true));
 
     stores
@@ -250,9 +251,8 @@ pub async fn updates_keep_the_rest_of_the_row(stores: &Stores) {
                 ..Default::default()
             },
         )
-        .await
-        .unwrap();
-    let ws = stored(stores.workspaces.list_workspaces().await.unwrap());
+        .await?;
+    let ws = stored(stores.workspaces.list_workspaces().await?)?;
     assert_eq!(
         (
             ws.name.as_str(),
@@ -262,4 +262,5 @@ pub async fn updates_keep_the_rest_of_the_row(stores: &Stores) {
         ),
         ("renamed", "new", None, false)
     );
+    Ok(())
 }

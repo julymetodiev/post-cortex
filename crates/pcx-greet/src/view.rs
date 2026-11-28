@@ -14,11 +14,7 @@ use crate::module::path;
 pub const CARD: &str = "ui://greet/card.html";
 
 fn column(field: &str, label: &str) -> Column {
-    Column {
-        field: field.to_string(),
-        label: label.to_string(),
-        format: Format::Text.into(),
-    }
+    pcx_module_api::view::build::column(field, label, Format::Text)
 }
 
 /// How many greetings, a form to greet someone, and the greetings.
@@ -122,7 +118,7 @@ mod tests {
     /// The views fit the module's RPCs, as the host checks them at load.
     #[test]
     fn the_views_fit_the_rpcs() {
-        let module = crate::module::Greet::new();
+        let module = crate::module::Greet::new("0.0.0");
         pcx_module_api::view::check(module.manifest()).unwrap();
     }
 }

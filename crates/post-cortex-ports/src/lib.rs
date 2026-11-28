@@ -12,6 +12,8 @@
 //! - [`index`]: the retrieval port, [`SearchIndex`].
 //! - [`archive`]: the export file codec, [`ArchiveCodec`].
 //! - [`blobs`]: the bytes of images by their SHA-256, [`BlobStore`].
+//! - [`transfers`]: transfer jobs, staged imports and their files,
+//!   [`TransferStore`].
 //! - `conformance` (feature `conformance`): the suites every adapter runs.
 //!
 //! Depends on `post-cortex-core` and no IO crate. Third-party adapters
@@ -27,6 +29,7 @@ pub mod index;
 pub mod kinds;
 pub mod rerank;
 pub mod storage;
+pub mod transfers;
 pub mod vectors;
 
 #[cfg(feature = "conformance")]
@@ -47,4 +50,5 @@ pub use storage::{
     MessageStore, SessionChanges, SessionCheckpoint, SessionStore, SessionSummary, StaleEntryInfo,
     StoredWorkspace, Stores, VectorStore, WorkspaceStore, WorkspaceUpdate,
 };
+pub use transfers::{FileStream, TransferStore};
 pub use vectors::{AUTHOR_KEY, Corpus, MESSAGE_CONTENT_TYPE, VectorMetadata};

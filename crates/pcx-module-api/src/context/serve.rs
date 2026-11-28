@@ -13,12 +13,11 @@ use post_cortex_proto::module as wire;
 use post_cortex_proto::module::context_engine_server::{
     ContextEngine as ContextRpc, ContextEngineServer,
 };
-use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status};
 
 use crate::context::ContextEngine;
 use crate::model::ModelMessage;
-use crate::{DEFAULT_DEADLINE, ModuleError, ModuleErrorKind, Scope, ThroughHost};
+use crate::{ModuleError, ModuleErrorKind, ThroughHost};
 
 /// Where a served `ContextEngine` finds its engine.
 #[async_trait]
@@ -73,15 +72,6 @@ impl<S: ContextSource> ContextService<S> {
     }
 }
 
-fn scope(scope: Option<wire::Scope>) -> Result<Scope, Status> {
-    let scope = scope.ok_or_else(|| Status::invalid_argument("the request has no scope"))?;
-    Ok(Scope::from_wire(
-        scope,
-        CancellationToken::new(),
-        DEFAULT_DEADLINE,
-    ))
-}
-
 fn answer(text: Result<String, ModuleError>) -> wire::ContextTextResponse {
     match text {
         Ok(text) => wire::ContextTextResponse { text, error: None },
@@ -115,7 +105,7 @@ impl<S: ContextSource> ContextRpc for ContextService<S> {
         request: Request<wire::RecallRequest>,
     ) -> Result<Response<wire::ContextTextResponse>, Status> {
         let request = request.into_inner();
-        let scope = scope(request.scope)?;
+        let scope = pcx_module_core::request_scope(request.scope)?;
         let recalled = async {
             self.engine()
                 .await?
@@ -130,7 +120,7 @@ impl<S: ContextSource> ContextRpc for ContextService<S> {
         request: Request<wire::SummarizeRequest>,
     ) -> Result<Response<wire::ContextTextResponse>, Status> {
         let request = request.into_inner();
-        let scope = scope(request.scope)?;
+        let scope = pcx_module_core::request_scope(request.scope)?;
         let summed = async {
             let messages = request
                 .messages

@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use pcx_module_api::digest::sha256;
 use pcx_sandbox::Launcher;
-use sha2::{Digest, Sha256};
 use tokio::process::Command;
 use tokio::sync::{Mutex, OnceCell};
 
@@ -97,13 +97,6 @@ pub struct Preparer {
     platform: OnceCell<String>,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// A step's failure, naming its path.
 pub fn step(what: &str, path: &Path, e: &std::io::Error) -> PrepareError {
     PrepareError::Step(format!("{what} {}: {e}", path.display()))
@@ -173,7 +166,7 @@ impl Preparer {
     /// # Errors
     /// See [`PrepareError`].
     pub async fn prepare(&self, tar_bytes: &[u8], sha256: &str) -> Result<Prepared, PrepareError> {
-        let found = hex(tar_bytes);
+        let found = pcx_module_api::digest::sha256(tar_bytes);
         if !found.eq_ignore_ascii_case(sha256) {
             return Err(PrepareError::Hash {
                 found,
@@ -288,7 +281,7 @@ impl Preparer {
     async fn environment(&self, lock: &Path) -> Result<PathBuf, PrepareError> {
         let text = std::fs::read_to_string(lock).map_err(|e| step("read", lock, &e))?;
         let pins = pins(&text, NATIVE).map_err(PrepareError::Dependencies)?;
-        let id = hex(format!("{text}\n{}\n{NATIVE}", self.platform().await?).as_bytes());
+        let id = sha256(format!("{text}\n{}\n{NATIVE}", self.platform().await?).as_bytes());
         let kept = self.config.store.join("environments").join(&id);
         // One at a time: two bundles with one lock share its environment.
         let _one = self.environments.lock().await;
@@ -323,7 +316,7 @@ impl Preparer {
             PrepareError::Step("this host has no Deno to prepare with".to_string())
         })?;
         let text = std::fs::read(lock).map_err(|e| step("read", lock, &e))?;
-        let id = hex(&text);
+        let id = sha256(&text);
         let kept = self.config.store.join("environments").join(&id);
         let _one = self.environments.lock().await;
         if kept.exists() {

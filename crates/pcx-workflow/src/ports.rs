@@ -16,7 +16,7 @@ use chrono::{DateTime, Utc};
 use pcx_module_api::bus::EventFeed;
 use pcx_module_api::{ModuleError, Scope};
 use post_cortex_proto::module::WorkflowTemplate;
-use post_cortex_proto::workflow::{Run, StateEntry, Step, Workflow};
+use post_cortex_proto::workflow::{Run, RunStatus, StateEntry, Step, Workflow};
 use prost_reflect::DynamicMessage;
 use serde_json::Value as Json;
 
@@ -31,6 +31,19 @@ pub struct Kept<T> {
     pub version: u64,
     /// What it holds.
     pub data: T,
+}
+
+/// Which runs a list of them reads (`ListRuns`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Listing<'a> {
+    /// Only the runs of this workflow; none: of every one.
+    pub workflow: Option<&'a str>,
+    /// Only the runs in this status; none: in any.
+    pub status: Option<RunStatus>,
+    /// The runs after this one in the list, by id; none: from the first.
+    pub before: Option<&'a str>,
+    /// At most this many.
+    pub limit: usize,
 }
 
 /// The workflows of the module's workspace.
@@ -107,12 +120,12 @@ pub trait Runs: Send + Sync {
     /// Memory failed.
     async fn get(&self, id: &str) -> Result<Option<Kept<Run>>, ModuleError>;
 
-    /// The runs of workflow `workflow`, the most recently changed first, at
-    /// most `limit`: read only as far as that.
+    /// The runs `listing` names, the most recently changed first, and
+    /// whether more follow: read only as far as that.
     ///
     /// # Errors
-    /// Memory failed.
-    async fn of(&self, workflow: &str, limit: usize) -> Result<Vec<Kept<Run>>, ModuleError>;
+    /// `NotFound` when its `before` is none of them; memory failed.
+    async fn of(&self, listing: Listing<'_>) -> Result<(Vec<Kept<Run>>, bool), ModuleError>;
 
     /// The runs of workflow `workflow` that have ended, the most recently
     /// changed first, at most `count`: read only as far as that.
@@ -213,8 +226,10 @@ pub trait Tools: Send + Sync {
 /// A model's answer through its forced tool.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answer {
-    /// The tool's input: the answer.
-    pub answer: Json,
+    /// The tool's input: the answer; none when the model answered without
+    /// calling it (the engine fails the step as an answer out of its
+    /// schema, which a step's retry asks again).
+    pub answer: Option<Json>,
     /// The tokens it spent, in and out.
     pub tokens: u64,
 }
@@ -226,8 +241,7 @@ pub trait Models: Send + Sync {
     /// its answer the input of one forced tool of input schema `schema`.
     ///
     /// # Errors
-    /// `Denied` without the capability; the model failed or answered no
-    /// call of the tool.
+    /// `Denied` without the capability; the model failed.
     async fn answer(
         &self,
         scope: &Scope,

@@ -11,7 +11,7 @@ use pcx_module_api::grpc::{self, GrpcChannel};
 use pcx_module_api::view::HTML_MIME;
 use pcx_module_api::{
     API_VERSION, Capability, Effect, Event, HostContext, Manifest, Module, ModuleError,
-    ModuleErrorKind, ModuleKind, Outcome, Resource, Rpc, Scope,
+    ModuleErrorKind, ModuleKind, Outcome, Resource, Rpc, Scope, Visibility,
 };
 
 use crate::pb::GreetConfig;
@@ -28,24 +28,20 @@ pub const SERVICE: &str = "example.greet.v1.Greeter";
 
 /// The gRPC path of `method` of the service.
 pub fn path(method: &str) -> String {
-    format!("/{SERVICE}/{method}")
+    pcx_module_api::rpc_path(SERVICE, method)
 }
 
 /// Its RPCs: `Greet` a tool (`greet`) for agents and people, the others
 /// no tool, for its views; greeting and forgetting write its greetings.
 fn rpcs() -> Vec<Rpc> {
-    [
-        ("Greet", "greet", Effect::Write),
-        ("ListGreetings", "", Effect::Read),
-        ("Forget", "", Effect::Write),
-    ]
-    .map(|(method, tool, effect)| Rpc {
-        method: path(method),
-        tool: tool.to_string(),
-        visibility: Vec::new(),
-        effect: effect.into(),
-    })
-    .to_vec()
+    pcx_module_api::rpcs(
+        SERVICE,
+        &[
+            ("Greet", "greet", Visibility::Both, Effect::Write),
+            ("ListGreetings", "", Visibility::Both, Effect::Read),
+            ("Forget", "", Visibility::Both, Effect::Write),
+        ],
+    )
 }
 
 /// The greet module.
@@ -56,14 +52,15 @@ pub struct Greet {
 
 impl Greet {
     /// The module, not started.
-    pub fn new() -> Self {
+    /// `version`: the release it is built in (docs/ARCHITECTURE.md section 3).
+    pub fn new(version: &str) -> Self {
         Self {
             manifest: Manifest {
                 description:
                     "Answers its greet tool with the configured greeting: the example module."
                         .to_string(),
                 id: ID.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
+                version: version.to_string(),
                 api: Some(API_VERSION),
                 kind: ModuleKind::Tool.into(),
                 capabilities: vec![Capability::UiHtml.into()],
@@ -76,12 +73,6 @@ impl Greet {
             },
             state: Arc::default(),
         }
-    }
-}
-
-impl Default for Greet {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

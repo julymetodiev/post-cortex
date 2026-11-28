@@ -242,18 +242,23 @@ pub trait Module: Send + Sync {
         ))
     }
 
-    /// Answer an event the module subscribed to.
+    /// Answer an event the module subscribed to; by default, a module that
+    /// subscribes to none, nothing.
     ///
     /// # Errors
     /// See [`ModuleError`]; the host applies the subscription's policy.
-    async fn on_event(&self, scope: &Scope, event: &Event) -> Result<Outcome, ModuleError>;
+    async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {
+        Ok(Outcome::default())
+    }
 
     /// The HTML resource at `uri`, one of its views' `ui://` URIs
     /// ([`crate::view::HTML_MIME`]).
     ///
     /// # Errors
-    /// `NotFound` for a URI it does not serve.
-    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError>;
+    /// `NotFound` for a URI it does not serve (by default, every one).
+    async fn resource(&self, uri: &str) -> Result<Resource, ModuleError> {
+        Err(ModuleError::no_resource(&self.manifest().id, uri))
+    }
 
     /// The prompts it offers now, in its order; they may change while it
     /// runs. None for a module without prompts.

@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use post_cortex_daemon::compose::StorageConfig;
-use post_cortex_daemon::daemon::DaemonConfig;
+use post_cortex_compose::compose::StorageConfig;
+use post_cortex_compose::daemon::DaemonConfig;
 use post_cortex_memory::SystemConfig;
 use tracing::error;
 
@@ -54,12 +54,13 @@ pub async fn vectorize_all(messages_only: bool) -> Result<(), String> {
         model.embedding_model.embedding_dimension()
     );
 
-    let models = post_cortex_daemon::compose::Models::new(&model);
-    let memory = post_cortex_daemon::compose::open_memory(
+    let models = post_cortex_compose::compose::Models::new(&model);
+    let memory = post_cortex_compose::compose::open_memory(
         &storage,
         &models,
         // Embedding reads no blob.
         None,
+        post_cortex_compose::compose::transient_transfers(),
         config,
         post_cortex_memory::PipelineConfig::default(),
     )

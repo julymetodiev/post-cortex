@@ -28,7 +28,6 @@ use futures::StreamExt;
 use http::StatusCode;
 use http::{Request, Response};
 use http_body::Body as _;
-use pcx_module_api::metadata;
 use post_cortex_memory::Memory;
 use post_cortex_proto::pb::{ListSessionsResponse, ListWorkspacesResponse};
 use prost::Message as _;
@@ -110,7 +109,7 @@ async fn within(
     req: Request<Body>,
     memory: &Memory,
 ) -> Result<(Request<Body>, Option<List>), Status> {
-    let reach = reach(req.headers())?;
+    let reach = of_headers(req.headers())?;
     // A call without a reach is read only when it may change memory.
     if reach.is_none() && !classify::grpc_changes(req.uri().path()) {
         return Ok((req, None));
@@ -225,22 +224,6 @@ fn rebuilt(
     )
 }
 
-/// The reach the call carries; `None`: every workspace.
-///
-/// # Errors
-/// `InvalidArgument` for a reach that is not workspace ids.
-fn reach(headers: &http::HeaderMap) -> Result<Option<Vec<Uuid>>, Status> {
-    let Some(value) = headers.get(metadata::REACH) else {
-        return Ok(None);
-    };
-    let value = value
-        .to_str()
-        .map_err(|_| Status::invalid_argument("the call's reach is not text"))?;
-    post_cortex_memory::reach::workspaces(&metadata::reach_of(value))
-        .map(Some)
-        .map_err(|e| Status::invalid_argument(e.to_string()))
-}
-
 /// Whether the call is for a person (`x-pcx-person`), whose own user card
 /// is within any reach.
 ///
@@ -312,7 +295,7 @@ pub async fn rest(
     req: axum::extract::Request,
     next: Next,
 ) -> axum::response::Response {
-    let reach = match reach(req.headers()) {
+    let reach = match of_headers(req.headers()) {
         Ok(reach) => reach,
         Err(status) => return refusal(StatusCode::BAD_REQUEST, status.message()),
     };
@@ -415,7 +398,7 @@ pub async fn browser(
     req: axum::extract::Request,
     next: Next,
 ) -> axum::response::Response {
-    let reach = match reach(req.headers()) {
+    let reach = match of_headers(req.headers()) {
         Ok(reach) => reach,
         Err(status) => return refusal(StatusCode::BAD_REQUEST, status.message()),
     };
@@ -461,22 +444,26 @@ fn refusal(status: StatusCode, message: &str) -> axum::response::Response {
     (status, format!("{message}\n")).into_response()
 }
 
+mod headers;
+pub use headers::{of_headers, of_metadata};
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pcx_module_api::metadata;
 
     #[test]
     fn a_reach_is_ids_or_none() {
         let mut headers = http::HeaderMap::new();
-        assert_eq!(reach(&headers).unwrap(), None);
+        assert_eq!(of_headers(&headers).unwrap(), None);
         headers.insert(metadata::REACH, metadata::NO_WORKSPACE.parse().unwrap());
-        assert_eq!(reach(&headers).unwrap(), Some(Vec::new()));
+        assert_eq!(of_headers(&headers).unwrap(), Some(Vec::new()));
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
         headers.insert(metadata::REACH, format!("{a},{b}").parse().unwrap());
-        assert_eq!(reach(&headers).unwrap(), Some(vec![a, b]));
+        assert_eq!(of_headers(&headers).unwrap(), Some(vec![a, b]));
         headers.insert(metadata::REACH, "not-an-id".parse().unwrap());
         assert_eq!(
-            reach(&headers).unwrap_err().code(),
+            of_headers(&headers).unwrap_err().code(),
             tonic::Code::InvalidArgument
         );
     }

@@ -1,6 +1,6 @@
 [package]
 name = "pcx-module-core"
-version.workspace = true
+version = "0.7.5"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -24,6 +24,9 @@ thiserror.workspace = true
 uuid.workspace = true
 # A string setting's pattern (config/pattern.rs).
 regex.workspace = true
+# The hash that names content (digest.rs).
+sha2.workspace = true
+hex.workspace = true
 # The log ring (log.rs).
 parking_lot.workspace = true
 tokio-util.workspace = true

@@ -8,6 +8,7 @@
 
 use pcx_expr::Value as Expr;
 use pcx_module_api::{ModuleError, ModuleErrorKind};
+use post_cortex_proto::board::{Decision, DecisionApproved};
 use post_cortex_proto::pb::Attachment;
 use post_cortex_proto::workflow::{Failure, Step, StepStatus, Value};
 use prost::Message;
@@ -17,6 +18,35 @@ use crate::ports::Kept;
 use crate::service::engine::Written;
 use crate::service::engine::act::{Actor, Ended};
 use crate::service::engine::written;
+
+/// The decision an approval's step keeps as its input (`decided`),
+/// approved as the board's `board.decision_approved` (`said`) says: who
+/// approved it and the text they amended it to.
+fn approval(
+    said: &prost_reflect::DynamicMessage,
+    decided: &Value,
+    messages: &prost_reflect::DescriptorPool,
+) -> Result<Decision, String> {
+    let approved: DecisionApproved = said
+        .transcode_to()
+        .map_err(|e| format!("an approval does not read: {e}"))?;
+    let decision: Decision = match domain::read_value(decided, messages)? {
+        Expr::Message(decision) => decision
+            .transcode_to()
+            .map_err(|e| format!("an approval's decision does not read: {e}"))?,
+        other => {
+            return Err(format!(
+                "an approval's step keeps a {}, no decision",
+                other.ty()
+            ));
+        }
+    };
+    Ok(Decision {
+        approved_by: Some(approved.approved_by),
+        amended: approved.amended,
+        ..decision
+    })
+}
 
 /// An output's bytes above which it is kept as a blob.
 const INLINE: usize = 48 * 1024;
@@ -37,8 +67,9 @@ impl Actor {
         end: Result<Expr, Failure>,
     ) -> Result<Kept<Step>, ModuleError> {
         let end = match (end, &act.work) {
-            // An approval's output is its decision, approved.
-            (Ok(Expr::String(approved_by)), Work::Await(domain::Awaited::Decision { .. })) => {
+            // An approval's output is its decision, approved as the board
+            // said: who approved it, and the text they amended it to.
+            (Ok(Expr::Message(said)), Work::Await(domain::Awaited::Decision { .. })) => {
                 let decided = existing
                     .as_ref()
                     .and_then(|s| s.data.input.as_ref())
@@ -48,19 +79,9 @@ impl Actor {
                             "an approval's step has no decision",
                         )
                     })?;
-                match domain::read_value(decided, self.catalog.messages()) {
-                    Ok(Expr::Message(mut decision)) => {
-                        decision
-                            .try_set_field_by_name(
-                                "approved_by",
-                                prost_reflect::Value::String(approved_by.to_string()),
-                            )
-                            .map_err(|e| {
-                                ModuleError::new(ModuleErrorKind::Internal, e.to_string())
-                            })?;
-                        Ended::Succeeded(Expr::Message(decision), "next".into())
-                    }
-                    _ => Ended::Failed(failure("internal", "an approval's decision does not read")),
+                match approval(&said, decided, self.catalog.messages()) {
+                    Ok(decision) => Ended::Succeeded(self.decision(&decision)?, "next".into()),
+                    Err(why) => Ended::Failed(failure("internal", &why)),
                 }
             }
             (Ok(output), _) => Ended::Succeeded(output, "next".into()),
@@ -96,7 +117,10 @@ impl Actor {
     }
 
     /// `act`'s step written: started (`input`), ended (`end`), or waiting
-    /// (`waiting`); created when there is none, else changed.
+    /// (`waiting`); created when there is none, else changed. An output
+    /// kept as a blob is stored by its blob alone; the step answered holds
+    /// it too, as `Engine::steps` reads it back, so the blocks after it
+    /// read its fields.
     pub async fn write(
         &self,
         existing: Option<Kept<Step>>,
@@ -120,6 +144,11 @@ impl Actor {
         if input.is_some() {
             step.input = input;
         }
+        // The output of its blob, as a step read back holds it: not stored inline.
+        let mut blob_output = match step.output_blob {
+            Some(_) => step.output.take(),
+            None => None,
+        };
         step.status = StepStatus::Running.into();
         if let Some((until, waits_for)) = waiting {
             step.status = StepStatus::Waiting.into();
@@ -131,8 +160,18 @@ impl Actor {
             Some(Ended::Succeeded(output, port)) => {
                 let (output, blob) = self.output(&output).await?;
                 step.status = StepStatus::Succeeded.into();
-                step.output = output;
-                step.output_blob = blob;
+                match blob {
+                    Some(blob) => {
+                        step.output = None;
+                        step.output_blob = Some(blob);
+                        blob_output = Some(output);
+                    }
+                    None => {
+                        step.output = Some(output);
+                        step.output_blob = None;
+                        blob_output = None;
+                    }
+                }
                 step.port = port;
                 step.ended_at = Some(now);
             }
@@ -143,28 +182,29 @@ impl Actor {
             }
         }
         let runs = &self.engine.ports.runs;
-        let written = match existing {
+        let mut written = match existing {
             Some(kept) => runs.change_step(&kept.id, kept.version, &step).await,
             None => runs.put_step(&step).await,
         }?;
         self.engine
             .wrote(Written::Step(Box::new(written.data.clone())));
+        if blob_output.is_some() {
+            written.data.output = blob_output;
+        }
         Ok(written)
     }
 
-    /// `output` as the step keeps it: inline, or a blob above 48 KiB.
-    pub async fn output(
-        &self,
-        output: &Expr,
-    ) -> Result<(Option<Value>, Option<Attachment>), ModuleError> {
+    /// `output` as the step keeps it, and its blob when it is above 48 KiB
+    /// (then stored only there).
+    pub async fn output(&self, output: &Expr) -> Result<(Value, Option<Attachment>), ModuleError> {
         let value = written(output)?;
         let size = value.encoded_len();
         if size <= INLINE {
-            return Ok((Some(value), None));
+            return Ok((value, None));
         }
         let sha256 = self.engine.ports.blobs.put(value.encode_to_vec()).await?;
         Ok((
-            None,
+            value,
             Some(Attachment {
                 sha256,
                 name: "output".into(),

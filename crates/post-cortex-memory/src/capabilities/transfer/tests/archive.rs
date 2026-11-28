@@ -10,6 +10,7 @@ use crate::capabilities::transfer::tests::merge_lifecycle::write_card;
 use crate::capabilities::transfer::tests::{export, import, of, preview_of};
 use crate::capabilities::transfer::*;
 use chrono::Utc;
+use post_cortex_core::archive::{ConflictKind, ConflictResolution};
 use post_cortex_core::core::card::CardScope;
 use post_cortex_core::core::context_update::{ContextUpdate, UpdateContent, UpdateType};
 use post_cortex_core::core::message::{Message, MessageRole, NewMessage};
@@ -276,7 +277,7 @@ pub async fn cards_and_messages_round_trip(
     assert_eq!(history(fresh, ws_card).await.len(), 2);
     let quiet = preview_of(&of(fresh), &all, &skip).await.unwrap();
     assert_eq!(quiet.messages_new, 0);
-    assert!(quiet.conflicts.iter().all(|c| c.kind != "card"));
+    assert!(quiet.conflicts.iter().all(|c| c.kind != ConflictKind::Card));
 
     // A store that has the session, other turns and its own card version.
     existing
@@ -297,7 +298,11 @@ pub async fn cards_and_messages_round_trip(
     write_card(existing, ws_card, "mine", 0).await;
     let preview = preview_of(&of(existing), &all, &skip).await.unwrap();
     assert_eq!((preview.messages, preview.messages_new), (3, 2));
-    let card_conflict = preview.conflicts.iter().find(|c| c.kind == "card").unwrap();
+    let card_conflict = preview
+        .conflicts
+        .iter()
+        .find(|c| c.kind == ConflictKind::Card)
+        .unwrap();
     assert_eq!(
         (card_conflict.id, card_conflict.resolution),
         (workspace, ConflictResolution::Keep)

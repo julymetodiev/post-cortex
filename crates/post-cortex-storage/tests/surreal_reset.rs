@@ -6,6 +6,7 @@
 //! hung until it was restarted). Needs a SurrealDB at
 //! `PCX_SURREAL_RESET_URL` (host:port, root/root):
 //! `surreal start --user root --pass root --bind 127.0.0.1:18000 memory`.
+#![cfg(test)]
 #![cfg(feature = "surrealdb-storage")]
 
 use std::sync::Arc;
