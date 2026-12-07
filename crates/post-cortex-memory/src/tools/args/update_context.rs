@@ -4,15 +4,49 @@
 //! Arguments of the `update_conversation_context` tool. The schemars attributes are the tool's
 //! published input schema, pinned by the daemon's `tools_list.json`.
 
+use post_cortex_core::core::context_update::{RelationType, UpdateType};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::tools::wire::WireName;
+
+/// The wire names of a closed set, as the `enum` the published schema
+/// carries. It is the very list the validator accepts, so the schema and
+/// the server cannot drift apart.
+fn closed<T: WireName>() -> Vec<&'static str> {
+    T::all().iter().map(WireName::wire).collect()
+}
+
+/// The interaction types, as accepted by both the single-update path
+/// (`check::interaction_type`) and the bulk one (`content::build`).
+fn interaction_types() -> Vec<&'static str> {
+    closed::<UpdateType>()
+}
+
+/// The relation types, as accepted by `wire::relations`.
+fn relation_types() -> Vec<&'static str> {
+    closed::<RelationType>()
+}
+
+/// A field the contract requires carries no `default`, though serde still
+/// tolerates its absence. An advertised default would read as permission
+/// to omit it — which is exactly the lie this tool used to publish.
+fn no_default(schema: &mut schemars::Schema) {
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("default");
+    }
+}
+
 /// One update of a bulk write.
 #[derive(Deserialize, JsonSchema, Debug, Clone)]
+#[schemars(extend(
+    "required" = ["interaction_type", "content", "entities", "relations"]
+))]
 pub struct ContextUpdateItem {
     /// Interaction type classifier (e.g., `qa`, `decision_made`).
     #[schemars(
-        description = r#"One of qa, decision_made, problem_solved, code_change, requirement_added, concept_defined (exact, lowercase)."#
+        description = r#"The kind of update; the values are this field's enum. The keys of `content` are chosen by it."#,
+        extend("enum" = interaction_types())
     )]
     pub interaction_type: String,
     /// Key-value content payload for the update.
@@ -23,11 +57,19 @@ pub struct ContextUpdateItem {
     /// Named entities mentioned in this update. Required by the canonical
     /// write path so the entity graph is never silently empty.
     #[serde(default)]
-    #[schemars(description = r#"The entities it mentions; at least one."#)]
+    #[schemars(
+        length(min = 1),
+        transform = no_default,
+        description = r#"The entities this update mentions; at least one. Every endpoint of `relations` must be named here."#
+    )]
     pub entities: Vec<EntityItem>,
     /// Relations between the entities listed above.
     #[serde(default)]
-    #[schemars(description = r#"Relations between those entities; at least one."#)]
+    #[schemars(
+        length(min = 1),
+        transform = no_default,
+        description = r#"At least one relation between the entities above; both `from_entity` and `to_entity` must be names from `entities`."#
+    )]
     pub relations: Vec<RelationItem>,
     /// Optional code location reference.
     #[schemars(
@@ -58,15 +100,25 @@ pub struct ContextUpdateItem {
     pub confidence: Option<f32>,
 }
 
-/// Request payload for the `update_conversation_context` tool.
+/// Request payload for the `update_conversation_context` tool. Either a bulk
+/// write (`updates`, each item carrying its own four fields) or a single one
+/// (`interaction_type`, `content`, `entities`, `relations`); the published
+/// `anyOf` says exactly that.
 #[derive(Deserialize, JsonSchema, Debug)]
+#[schemars(extend(
+    "anyOf" = [
+        {"required": ["updates"]},
+        {"required": ["interaction_type", "content", "entities", "relations"]}
+    ]
+))]
 pub struct UpdateConversationContextRequest {
     /// Session UUID to add context to.
     #[schemars(description = r#"Session UUID (from the session tool or search results)."#)]
     pub session_id: String,
     /// Interaction type for single-update mode.
     #[schemars(
-        description = r#"Single update: one of qa, decision_made, problem_solved, code_change, requirement_added, concept_defined (exact, lowercase). Required unless updates is given."#
+        description = r#"Single update only: the kind of update; the values are this field's enum. The keys of `content` are chosen by it."#,
+        extend("enum" = interaction_types())
     )]
     pub interaction_type: Option<String>,
     /// Key-value content for single-update mode.
@@ -77,11 +129,19 @@ pub struct UpdateConversationContextRequest {
     /// Named entities mentioned in this update (single-update mode).
     /// Required by the canonical write path.
     #[serde(default)]
-    #[schemars(description = r#"The entities it mentions; at least one."#)]
+    #[schemars(
+        length(min = 1),
+        transform = no_default,
+        description = r#"Single update only: the entities it mentions; at least one. Every endpoint of `relations` must be named here. Omit in bulk mode, where each item carries its own."#
+    )]
     pub entities: Vec<EntityItem>,
     /// Relations between the entities listed above (single-update mode).
     #[serde(default)]
-    #[schemars(description = r#"Relations between those entities; at least one."#)]
+    #[schemars(
+        length(min = 1),
+        transform = no_default,
+        description = r#"Single update only: at least one relation between the entities above; both endpoints must be names from `entities`. Omit in bulk mode, where each item carries its own."#
+    )]
     pub relations: Vec<RelationItem>,
     /// Optional code reference for single-update mode.
     #[schemars(
@@ -144,11 +204,21 @@ fn default_entity_type() -> String {
 #[derive(Serialize, Deserialize, Debug, JsonSchema, Clone)]
 pub struct RelationItem {
     /// An entity of the update, by name.
+    #[schemars(
+        description = r#"The subject entity, by name. It must be one of the `name`s in the same update's `entities`."#
+    )]
     pub from_entity: String,
     /// Another entity of the update, by name.
+    #[schemars(
+        description = r#"The object entity, by name. It must be one of the `name`s in the same update's `entities`."#
+    )]
     pub to_entity: String,
     /// depends_on, implements, caused_by, leads_to, related_to, required_by,
     /// conflicts_with or solves; another value is refused.
+    #[schemars(
+        description = r#"The kind of relation; the values are this field's enum. Another value is refused."#,
+        extend("enum" = relation_types())
+    )]
     pub relation_type: String,
     /// Why it holds.
     #[schemars(
