@@ -13,7 +13,7 @@ use crate::tools::wire::WireName;
 /// The wire names of a closed set, as the `enum` the published schema
 /// carries. It is the very list the validator accepts, so the schema and
 /// the server cannot drift apart.
-pub(crate) fn closed<T: WireName>() -> Vec<&'static str> {
+fn closed<T: WireName>() -> Vec<&'static str> {
     T::all().iter().map(WireName::wire).collect()
 }
 
