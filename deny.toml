@@ -20,9 +20,13 @@ db-urls = ["https://github.com/RustSec/advisory-db"]
 # 2026-11-17 from what is found without it: surrealdb 4.0.1, no embedded
 # TiKV client). Keep both in sync.
 ignore = [
-    "RUSTSEC-2023-0071", # rsa Marvin attack: no fixed rsa; jsonwebtoken of surrealdb-core 4.0.1 (see SECURITY.md)
+    "RUSTSEC-2023-0071", # rsa Marvin attack: no fixed rsa; jsonwebtoken of surrealdb-core 4.0.2 (see SECURITY.md)
     "RUSTSEC-2026-0387", # crypto-bigint 0.5 timing: fixed only in 0.7; p256/p384 of jsonwebtoken 10.4 pin 0.5
-    # heapless before 0.9.4 (2026-11-18): rstar 0.12.2 of geo 0.32 (surrealdb 4.0.1) uses only its
+    # curve25519-dalek 4.1.3 AVX-512 scalar mul: needs a nightly build and an AVX-512
+    # CPU to be reachable; this workspace builds on stable and ed25519-dalek 2.2 of
+    # jsonwebtoken 10.4 (surrealdb-core 4.0.2) pins 4.x. See SECURITY.md.
+    "RUSTSEC-2026-0620",
+    # heapless before 0.9.4 (2026-11-18): rstar 0.12.2 of geo 0.32 (surrealdb 4.0.2) uses only its
     # BinaryHeap, which none of the nine names; see .cargo/audit.toml and SECURITY.md.
     "RUSTSEC-2026-0574",
     "RUSTSEC-2026-0575",
@@ -62,7 +66,7 @@ allow = [
     "Zlib",
     "MPL-2.0",
     # Boost Software License 1.0: OSI-approved and permissive (xxhash-rust,
-    # via surrealdb 4.0.1).
+    # via surrealdb 4.0.2).
     "BSL-1.0",
     # `Unlicense` is a public-domain dedication used by some Rust crates
     # (e.g. `ext-sort`). OSI-approved and equivalent to CC0 for our purposes.

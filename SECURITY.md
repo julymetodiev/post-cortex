@@ -29,12 +29,18 @@ listed one its reason. Every listed advisory is in a dependency of a dependency,
 release of the chain that pulls it in fixes it yet:
 
 - `rsa 0.9` (RUSTSEC-2023-0071, Marvin timing attack). No fixed release of `rsa`. It
-  comes through `jsonwebtoken` of `surrealdb-core 4.0.1` and is used only for JWT
+  comes through `jsonwebtoken` of `surrealdb-core 4.0.2` and is used only for JWT
   signing inside SurrealDB's auth layer, which pcx does not expose.
 - `crypto-bigint 0.5` (RUSTSEC-2026-0387, timing). Fixed only in 0.7; `p256` and `p384`
-  of `jsonwebtoken 10.4` (of `surrealdb 4.0.1`) require 0.5. The same JWT path as `rsa`.
+  of `jsonwebtoken 10.4` (of `surrealdb 4.0.2`) require 0.5. The same JWT path as `rsa`.
+- `curve25519-dalek 4.1.3` (RUSTSEC-2026-0620, scalar multiplication in the AVX-512
+  backend). Fixed only in 5.1.0, a major, and `ed25519-dalek 2.2` of `jsonwebtoken 10.4`
+  (of `surrealdb-core 4.0.2`) requires 4.x. The same JWT path as `rsa`. For 4.0.0 to
+  4.1.3 the affected backend is built only by a **nightly** compiler on a CPU with
+  `avx512ifma` and `avx512vl`; this workspace builds on stable 1.95 and sets no
+  `target-cpu`, `target-feature` or `RUSTFLAGS`, so the code is compiled out.
 - `heapless 0.8.0` (RUSTSEC-2026-0574 to RUSTSEC-2026-0582, published 2026-11-18). Fixed
-  only in 0.9.4. It comes through `rstar 0.12`, which `geo 0.32` of `surrealdb 4.0.1`
+  only in 0.9.4. It comes through `rstar 0.12`, which `geo 0.32` of `surrealdb 4.0.2`
   requires, and no `geo` release moves to `rstar 0.14`, the first on `heapless 0.9`.
   `rstar` uses only `heapless`'s `BinaryHeap`, which none of the advisories names. The
   copies 0.7.17 and 0.6.1 are in `Cargo.lock` as optional dependencies of `geo-types`
