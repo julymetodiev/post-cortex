@@ -57,8 +57,11 @@ EXCEPTIONS = os.path.join(ROOT, "scripts", "law-exceptions.txt")
 # a caller is asked of.
 PUBLIC = re.compile(r"^\s*(#\[[^\]]*\]\s*)*pub(\(crate\))?\s")
 ITEM_KINDS = {"function", "method", "struct", "enum", "trait", "type", "const", "static"}
-# How many times a graph still being resolved is asked again, a second apart.
-PROVISIONAL_TRIES = 20
+# How long a graph still being resolved is asked again, a second apart, before the check
+# gives up: on a runner with nothing cached the index of this workspace takes far longer
+# than the twenty seconds it was first given, and a check that never runs reads as a
+# violation. It is the same budget as one latt call's own timeout.
+PROVISIONAL_SECONDS = 120
 
 
 def is_production_file(path):
@@ -296,15 +299,17 @@ def added_literals(path, old_text, new_text):
 
 
 def latt_json(args):
-    for _ in range(PROVISIONAL_TRIES):
+    deadline = time.monotonic() + PROVISIONAL_SECONDS
+    while True:
         answer = subprocess.run(["latt", *args, "--json"], cwd=ROOT, capture_output=True, text=True, timeout=120)
         if answer.returncode != 0:
             raise RuntimeError(f"latt {' '.join(args)} failed: {answer.stderr.strip()[:300]}")
         data = json.loads(answer.stdout)
         if not data.get("provisional"):
             return data
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"latt {' '.join(args)} was still resolving after {PROVISIONAL_SECONDS} s")
         time.sleep(1)
-    raise RuntimeError(f"latt {' '.join(args)} was still resolving after {PROVISIONAL_TRIES} s")
 
 
 def used_in_cloud(name):
