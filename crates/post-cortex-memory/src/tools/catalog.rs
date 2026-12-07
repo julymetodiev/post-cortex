@@ -103,7 +103,7 @@ const SPECS: &[Spec] = &[
     },
     Spec {
         name: "update_conversation_context",
-        description: "Add context updates to conversation. Supports single update or bulk mode with updates array.",
+        description: "Record what was learned in a session: a decision, a solved problem, a code change, a requirement, a definition, or a question and its answer. Write one update, or a bulk `updates` array. Every update names at least one entity and states at least one relation between entities named in that same update; a relation without `context` is refused. The keys of `content` follow `interaction_type`: qa question/answer, decision_made decision/rationale, problem_solved problem/solution, code_change file (or file_path)/changes (or diff), requirement_added requirement/description, concept_defined concept/definition; title/description are accepted by any type. A bulk write is atomic: one invalid item writes nothing. Set dry_run to validate without storing.",
         effect: Effect::Write,
         schema: input_schema::<UpdateConversationContextRequest>,
     },

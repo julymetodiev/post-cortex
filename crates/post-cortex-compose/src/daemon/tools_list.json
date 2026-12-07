@@ -688,7 +688,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Add context updates to conversation. Supports single update or bulk mode with updates array.",
+      "description": "Record what was learned in a session: a decision, a solved problem, a code change, a requirement, a definition, or a question and its answer. Write one update, or a bulk `updates` array. Every update names at least one entity and states at least one relation between entities named in that same update; a relation without `context` is refused. The keys of `content` follow `interaction_type`: qa question/answer, decision_made decision/rationale, problem_solved problem/solution, code_change file (or file_path)/changes (or diff), requirement_added requirement/description, concept_defined concept/definition; title/description are accepted by any type. A bulk write is atomic: one invalid item writes nothing. Set dry_run to validate without storing.",
       "inputSchema": {
         "$defs": {
           "ContextUpdateItem": {
@@ -721,23 +721,31 @@
                 "type": "array"
               },
               "entities": {
-                "default": [],
-                "description": "The entities it mentions; at least one.",
+                "description": "The entities this update mentions; at least one. Every endpoint of `relations` must be named here.",
                 "items": {
                   "$ref": "#/$defs/EntityItem"
                 },
+                "minItems": 1,
                 "type": "array"
               },
               "interaction_type": {
-                "description": "One of qa, decision_made, problem_solved, code_change, requirement_added, concept_defined (exact, lowercase).",
+                "description": "The kind of update; the values are this field's enum. The keys of `content` are chosen by it.",
+                "enum": [
+                  "qa",
+                  "problem_solved",
+                  "code_change",
+                  "decision_made",
+                  "concept_defined",
+                  "requirement_added"
+                ],
                 "type": "string"
               },
               "relations": {
-                "default": [],
-                "description": "Relations between those entities; at least one.",
+                "description": "At least one relation between the entities above; both `from_entity` and `to_entity` must be names from `entities`.",
                 "items": {
                   "$ref": "#/$defs/RelationItem"
                 },
+                "minItems": 1,
                 "type": "array"
               },
               "supersedes": {
@@ -758,7 +766,9 @@
             },
             "required": [
               "interaction_type",
-              "content"
+              "content",
+              "entities",
+              "relations"
             ],
             "type": "object"
           },
@@ -789,15 +799,25 @@
                 "type": "string"
               },
               "from_entity": {
-                "description": "An entity of the update, by name.",
+                "description": "The subject entity, by name. It must be one of the `name`s in the same update's `entities`.",
                 "type": "string"
               },
               "relation_type": {
-                "description": "depends_on, implements, caused_by, leads_to, related_to, required_by,\nconflicts_with or solves; another value is refused.",
+                "description": "The kind of relation; the values are this field's enum. Another value is refused.",
+                "enum": [
+                  "required_by",
+                  "leads_to",
+                  "related_to",
+                  "conflicts_with",
+                  "depends_on",
+                  "implements",
+                  "caused_by",
+                  "solves"
+                ],
                 "type": "string"
               },
               "to_entity": {
-                "description": "Another entity of the update, by name.",
+                "description": "The object entity, by name. It must be one of the `name`s in the same update's `entities`.",
                 "type": "string"
               }
             },
@@ -810,7 +830,22 @@
             "type": "object"
           }
         },
-        "description": "Request payload for the `update_conversation_context` tool.",
+        "anyOf": [
+          {
+            "required": [
+              "updates"
+            ]
+          },
+          {
+            "required": [
+              "interaction_type",
+              "content",
+              "entities",
+              "relations"
+            ]
+          }
+        ],
+        "description": "Request payload for the `update_conversation_context` tool. Either a bulk\nwrite (`updates`, each item carrying its own four fields) or a single one\n(`interaction_type`, `content`, `entities`, `relations`); the published\n`anyOf` says exactly that.",
         "properties": {
           "author": {
             "description": "Who writes it: your agent name, the user, a teammate (optional). Default: the connection's X-PCX-Author header, else the MCP client's name unless that only names an SDK. Shown in results and usable as a search filter.",
@@ -850,24 +885,32 @@
             "type": "boolean"
           },
           "entities": {
-            "default": [],
-            "description": "The entities it mentions; at least one.",
+            "description": "Single update only: the entities it mentions; at least one. Every endpoint of `relations` must be named here. Omit in bulk mode, where each item carries its own.",
             "items": {
               "$ref": "#/$defs/EntityItem"
             },
+            "minItems": 1,
             "type": "array"
           },
           "interaction_type": {
-            "description": "Single update: one of qa, decision_made, problem_solved, code_change, requirement_added, concept_defined (exact, lowercase). Required unless updates is given.",
+            "description": "Single update only: the kind of update; the values are this field's enum. The keys of `content` are chosen by it.",
+            "enum": [
+              "qa",
+              "problem_solved",
+              "code_change",
+              "decision_made",
+              "concept_defined",
+              "requirement_added"
+            ],
             "nullable": true,
             "type": "string"
           },
           "relations": {
-            "default": [],
-            "description": "Relations between those entities; at least one.",
+            "description": "Single update only: at least one relation between the entities above; both endpoints must be names from `entities`. Omit in bulk mode, where each item carries its own.",
             "items": {
               "$ref": "#/$defs/RelationItem"
             },
+            "minItems": 1,
             "type": "array"
           },
           "session_id": {
