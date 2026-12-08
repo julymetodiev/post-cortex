@@ -177,9 +177,12 @@ webpki-roots = "1"
 cel-core = "0.5.1"
 cel-core-proto = "0.5.1"
 # SMTP for the mail module (docs/modules/mail.md), rustls as the rest.
-lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "pool", "tokio1", "tokio1-rustls", "ring", "rustls-native-certs"] }
-# A server's certificate verified against a name other than its URL's host (pcx-kube).
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "pool", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-native-certs"] }
+# A server's certificate verified against a name other than its URL's host (pcx-kube),
+# and the Gateway's TLS (pcx-discord). aws-lc-rs is the provider this workspace builds
+# anyway, through reqwest's hyper-rustls; rustls deprecated ring's in 0.23.48 for having
+# no post-quantum algorithms.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 dialoguer = "0.12"
 toml = "1.2.1"
 # daemon.toml rewritten with its comments and layout (module settings).

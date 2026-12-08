@@ -10,12 +10,20 @@
 [advisories]
 ignore = [
     # rsa Marvin attack: no fixed release of rsa. Pulled by jsonwebtoken of
-    # surrealdb-core 4.0.1 (SurrealDB's JWT auth, which post-cortex does not
+    # surrealdb-core 4.0.2 (SurrealDB's JWT auth, which post-cortex does not
     # expose). Documented as accepted risk in SECURITY.md.
     "RUSTSEC-2023-0071",
     # crypto-bigint 0.5 timing: fixed only in 0.7; p256/p384 of jsonwebtoken
-    # 10.4 (surrealdb 4.0.1) pin 0.5.
+    # 10.4 (surrealdb 4.0.2) pin 0.5.
     "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.1.3 scalar multiplication in the AVX-512 backend:
+    # fixed only in 5.1.0, a major, and ed25519-dalek 2.2 of jsonwebtoken 10.4
+    # (surrealdb-core 4.0.2) pins 4.x — the same chain as the two above, used
+    # only by SurrealDB's JWT auth, which post-cortex does not expose. For
+    # 4.0.0-4.1.3 the buggy backend needs a nightly build and a CPU with
+    # avx512ifma + avx512vl; this workspace builds on stable 1.95 with no
+    # target-cpu, target-feature or RUSTFLAGS. Documented in SECURITY.md.
+    "RUSTSEC-2026-0620",
     # heapless 0.8.0, 0.7.17, 0.6.1: nine advisories of 2026-11-18, fixed only in
     # 0.9.4. The compiled copy 0.8.0 comes through rstar 0.12.2, which geo 0.32
     # (surrealdb-idx and surrealdb-expr 4.0.1) requires; no geo release takes

@@ -163,7 +163,7 @@ fn named_tls(pem: &[u8], ca_file: &str, name: &str) -> Result<rustls::ClientConf
             .add(cert)
             .map_err(|e| unavailable(format!("{ca_file} holds no CA: {e}")))?;
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let webpki =
         WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
             .build()

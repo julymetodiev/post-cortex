@@ -57,6 +57,13 @@ jobs:
           sudo install latt /usr/local/bin/latt
           rm latt latt.tar.gz
           rustup component add rust-analyzer rust-src
+      # The graph is built here, once, where a cold build is expected and nothing times it
+      # out. The check then asks a graph that is ready; building it inside `law uncalled`
+      # made a check with a deadline do a job no deadline suits (`latt sync`: "a first index
+      # can take minutes").
+      - name: Build the call graph
+        if: github.event_name == 'pull_request'
+        run: latt sync
       - run: scripts/check-architecture.sh
       - run: scripts/check-architecture.sh --new "$(git merge-base HEAD origin/main)"
 

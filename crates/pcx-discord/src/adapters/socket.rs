@@ -30,16 +30,17 @@ fn unavailable(what: impl std::fmt::Display) -> ModuleError {
 }
 
 /// The Gateway's TLS: the public certificate authorities, with rustls'
-/// `ring` provider named, since the process sets no default one (as
+/// `aws-lc-rs` provider named, since the process sets no default one (as
 /// pcx-kube names it).
 fn tls() -> Result<Connector, ModuleError> {
     let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|e| unavailable(format!("its TLS could not be set up: {e}")))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| unavailable(format!("its TLS could not be set up: {e}")))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     Ok(Connector::Rustls(Arc::new(config)))
 }
 
