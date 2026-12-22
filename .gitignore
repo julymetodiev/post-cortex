@@ -47,6 +47,7 @@ scripts
 !/scripts/check-architecture.sh
 !/scripts/architecture-budget.txt
 !/scripts/law_text.py
+!/scripts/law-exceptions.txt
 !/scripts/approved-crate-items.txt
 !/scripts/grpc-json-edges.txt
 !/scripts/proto-json-fields.awk

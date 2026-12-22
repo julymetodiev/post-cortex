@@ -1,0 +1,3 @@
+# Literals the duplicates check (scripts/law_text.py dups) lets two crates both name, each on
+# the owner's word: the literal in double quotes, then why.
+"base64"  RFC 4648's encoding name, which JSON Schema (contentEncoding) and model APIs require as text; pcx-expr and pcx-module-core share no dependency (owner 2026-12-13)
