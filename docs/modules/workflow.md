@@ -40,7 +40,10 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
   - `model`: one call of a model with a prompt template and an output `Schema`, no tools: to
     classify, extract or sum up. The model answers through one forced tool whose input schema
     is the output `Schema` (the model's tool call is the one JSON edge, host.md); an answer that
-    does not fit, or none through the tool, fails the block with the kind `answer`, and a
+    does not fit, or none through the tool, fails the block with the kind `answer` (none:
+    the failure says how the model stopped, cut at the most tokens or its turn ended, and
+    the tokens it wrote; 2026-12-22, one message stood for both; an answer may take 32 768
+    tokens, the model's reasoning included: at 8 192 `fern-learn`'s was cut), and a
     `model` block is retried as a read is (it changes nothing outside: owner 2026-11-21, one
     answer out of its schema failed whole runs), so its `retry` asks the model again;
   - `agent`: a turn of a team member (or the host's agent) with its own tools, under its own

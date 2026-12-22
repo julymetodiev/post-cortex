@@ -17,6 +17,8 @@ use post_cortex_proto::pb::{Document, DocumentFilter, PutDocumentResponse};
 pub struct Page {
     /// The page.
     pub documents: Vec<Document>,
+    /// The documents matching over all pages, as memory counts them.
+    pub total: u64,
     /// The cursor of the next page; none on the last.
     pub next: Option<String>,
 }
@@ -44,8 +46,9 @@ pub trait Documents: Send + Sync {
     ) -> Result<Option<Document>, ModuleError>;
 
     /// Write the next version of `id` (none: a new document) of `kind`, if
-    /// its latest version is `expected` (0: new): the version written, or
-    /// on a conflict the latest one.
+    /// its latest version is `expected` (0: new), as `author` (none: the
+    /// caller; a module's own fill of what someone wrote keeps its author):
+    /// the version written, or on a conflict the latest one.
     ///
     /// # Errors
     /// Memory refused the data, or failed.
@@ -56,6 +59,7 @@ pub trait Documents: Send + Sync {
         expected: u64,
         data: prost_types::Any,
         text: &str,
+        author: Option<&str>,
     ) -> Result<PutDocumentResponse, ModuleError>;
 
     /// A page of at most `limit` of the documents of `kind` that `filter`

@@ -5,7 +5,9 @@
 //! button to add one; a skill's detail is its instructions and a button to
 //! edit it (a dialog with what it has).
 
-use pcx_module_api::view::build::{action, bar, dialog, group, lines, node, source, stack, text};
+use pcx_module_api::view::build::{
+    ROW_VERSION, action, bar, dialog, group, lines, node, source, stack, text,
+};
 use pcx_module_api::view::{Body, Component, List, Markdown, View, component, markdown};
 use serde_json::{Value, json as value};
 
@@ -51,7 +53,7 @@ fn skill() -> Component {
         action(
             "Save the skill",
             &path("UpdateSkill"),
-            value!({ "name": "{{row.skill.name}}", "version": "{{row.version}}",
+            value!({ "name": "{{row.skill.name}}", "version": ROW_VERSION,
                      "description": "{{form.skill.description}}",
                      "instructions": "{{form.instructions}}",
                      "tools": { "names": "{{form.skill.tools}}" } }),

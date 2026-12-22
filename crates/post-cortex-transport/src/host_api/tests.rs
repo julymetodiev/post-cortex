@@ -44,6 +44,7 @@ impl Module for Whoami {
             data: Some(input),
             failed: false,
             meta: None,
+            images: Vec::new(),
         })
     }
     async fn on_event(&self, _scope: &Scope, _event: &Event) -> Result<Outcome, ModuleError> {

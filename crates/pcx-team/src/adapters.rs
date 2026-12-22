@@ -127,6 +127,9 @@ impl Board for HostWorld<'_> {
             .get_task(self.scope.request(GetTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
+                // A member's turn reads every comment's text.
+                full: true,
+                ..GetTaskRequest::default()
             })?)
             .await?
             .into_inner();
@@ -173,8 +176,10 @@ impl Board for HostWorld<'_> {
                 task: task.to_string(),
                 text: text.to_string(),
                 answers: answers.map(str::to_string),
-                // A member answers in text.
+                // A member answers in text, each answer its own.
                 attachments: Vec::new(),
+                corrects: Vec::new(),
+                key: None,
             })?)
             .await?;
         Ok(())
@@ -188,6 +193,7 @@ impl Labels for HostWorld<'_> {
             .get_task(self.scope.request(GetTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
+                ..GetTaskRequest::default()
             })?)
             .await?
             .into_inner();
@@ -245,6 +251,7 @@ impl Workplace for HostWorld<'_> {
             .get_task(self.scope.request(GetTaskRequest {
                 workspace_id: self.workspace.to_string(),
                 task: task.to_string(),
+                ..GetTaskRequest::default()
             })?)
             .await?
             .into_inner();

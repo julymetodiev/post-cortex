@@ -8,8 +8,8 @@ use parking_lot::Mutex;
 
 use super::*;
 
-use crate::domain::{DecisionRules, Risk, Verdict};
-use crate::ports::DecisionRecord;
+use crate::domain::{DecisionRules, Risk, Said, Verdict};
+use crate::ports::{BoardEvent, DecisionRecord};
 use pcx_documents::{InMemoryDocuments, Typed};
 use pcx_team::Stakes;
 use post_cortex_proto::board::{AddTaskRequest, MoveTaskRequest, UpdateTaskRequest};
@@ -123,14 +123,14 @@ async fn tasks_move_across_the_columns_and_a_stale_move_conflicts() {
     assert_eq!(nowhere.kind, ModuleErrorKind::InvalidArgument);
 
     let doing = board
-        .tasks(&created.document.id, Some("doing"))
+        .tasks(&created.document.id, Some("doing"), None)
         .await
         .unwrap()
         .tasks;
     assert_eq!(doing.len(), 1);
     assert!(
         board
-            .tasks(&created.document.id, Some("todo"))
+            .tasks(&created.document.id, Some("todo"), None)
             .await
             .unwrap()
             .tasks
@@ -145,13 +145,18 @@ async fn tasks_move_across_the_columns_and_a_stale_move_conflicts() {
             ..Default::default()
         })
         .await
-        .unwrap()
-        .task;
+        .unwrap();
     assert_eq!(
-        linked.data.links.as_ref().unwrap().commits,
+        linked.task.data.links.as_ref().unwrap().commits,
         ["task-1-2", "task-1-1"]
     );
-    assert_eq!(linked.document.text, "the release");
+    // A write answers without the text, which is kept.
+    assert_eq!(
+        (linked.task.document.text.as_str(), linked.text_size),
+        ("", 11)
+    );
+    let kept = board.thread(&task.document.id, &Whole::All).await.unwrap();
+    assert_eq!(kept.task.task.document.text, "the release");
 }
 
 /// A branch whose commits change, or a runner that is offline (`None`).
@@ -209,14 +214,14 @@ async fn a_tasks_thread_shows_its_branchs_commits_as_they_are_now() {
     };
 
     *git.0.lock() = Some(vec!["b2".into(), "b1".into()]);
-    let now = board.thread(&task.document.id).await.unwrap();
+    let now = board.thread(&task.document.id, &Whole::All).await.unwrap();
     assert_eq!(
         (commits(&now), now.commits_unread),
         (vec!["b2".to_string(), "b1".to_string()], None)
     );
 
     *git.0.lock() = None;
-    let offline = board.thread(&task.document.id).await.unwrap();
+    let offline = board.thread(&task.document.id, &Whole::All).await.unwrap();
     assert_eq!(
         (commits(&offline), offline.commits_unread.as_deref()),
         (Vec::<String>::new(), Some("runner offline")),
@@ -250,13 +255,23 @@ async fn a_task_is_named_by_its_short_id_as_the_app_shows_it() {
     let moved = board.move_task(to(&short, 1, "doing")).await.unwrap().task;
     assert_eq!(moved.document.id, first.document.id);
     assert_eq!(moved.data.column, "doing");
-    let thread = board.thread(&short).await.unwrap();
+    let thread = board.thread(&short, &Whole::All).await.unwrap();
     assert_eq!(thread.task.task.document.id, first.document.id);
     let said = board
-        .comment(&short, "seen", None, Vec::new())
+        .comment(
+            &short,
+            Said {
+                text: "seen",
+                key: None,
+                answers: None,
+                corrects: Vec::new(),
+                attachments: Vec::new(),
+            },
+        )
         .await
-        .unwrap();
-    assert_eq!(said.data.task, first.document.id);
+        .unwrap()
+        .comment;
+    assert_eq!(said.comment.data.task, first.document.id);
     // A dependency by its short id is kept by its full one.
     let second = board
         .add_task(add("second", vec![short.clone()]))
@@ -382,6 +397,7 @@ async fn team(docs: &InMemoryDocuments) {
 mod approvals;
 mod events;
 mod fill;
+mod long;
 mod plans;
 mod team;
 

@@ -25,6 +25,8 @@ pub mod index;
 pub mod rerank;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+#[cfg(any(feature = "bert", feature = "rerank"))]
+mod tokens;
 pub mod vector_db;
 
 pub use error::{Error, Result};

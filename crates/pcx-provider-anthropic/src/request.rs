@@ -72,6 +72,28 @@ pub fn body(request: &ModelRequest, thinks: bool) -> Result<Value, ModelFailure>
     Ok(Value::Object(body))
 }
 
+/// A tool result's content: its text, and each of its images after it
+/// (base64, docs/modules/agent.md); text alone without images.
+fn result_content(content: &str, images: &[pcx_module_api::ToolImage]) -> Value {
+    use base64::Engine;
+
+    if images.is_empty() {
+        return json!(content);
+    }
+    let mut parts = vec![json!({ "type": "text", "text": content })];
+    parts.extend(images.iter().map(|image| {
+        json!({
+            "type": "image",
+            "source": {
+                "type": pcx_module_api::BASE64,
+                "media_type": image.media_type,
+                "data": base64::engine::general_purpose::STANDARD.encode(&image.data),
+            }
+        })
+    }));
+    Value::Array(parts)
+}
+
 /// The content blocks of `message`.
 fn content(message: &ModelMessage) -> Result<Vec<Value>, ModelFailure> {
     let mut blocks = Vec::new();
@@ -107,10 +129,11 @@ fn content(message: &ModelMessage) -> Result<Vec<Value>, ModelFailure> {
                     tool_use_id,
                     content,
                     is_error,
+                    images,
                 },
             ) => blocks.push(json!({
                 "type": "tool_result", "tool_use_id": tool_use_id,
-                "content": content, "is_error": is_error
+                "content": result_content(content, images), "is_error": is_error
             })),
             (Role::User, Block::ToolUse { id, .. }) => {
                 return Err(invalid(format!("a user message calls tool {id}")));

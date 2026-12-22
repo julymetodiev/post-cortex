@@ -1,15 +1,15 @@
 // Copyright (c) 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
-//! Export format 1.10.0 is pinned byte for byte: an archive of fixed
+//! Export format 1.11.0 is pinned byte for byte: an archive of fixed
 //! content (a session with records, graph and embedded record ids, its
 //! workspace allowing the remote reranker, a checkpoint, a vector, a captured message and an agent's
-//! tool call with its parent and blocks, a card and a document with two
+//! tool call with its parent and blocks and its result naming an image, a card and a document with two
 //! versions, its data a message) exported from RocksDB, part by part,
-//! writes exactly `tests/fixtures/archive-1.10.0.json`. The archives of
-//! 1.9.0 (before persons' user cards), 1.8.0 (before remote reranking), 1.7.0 (before workspace slugs), 1.6.0 (documents' data as JSON), 1.5.0 (written before messages had
+//! writes exactly `tests/fixtures/archive-1.11.0.json`. The archives of
+//! 1.10.0 (before a tool result's images), 1.9.0 (before persons' user cards), 1.8.0 (before remote reranking), 1.7.0 (before workspace slugs), 1.6.0 (documents' data as JSON), 1.5.0 (written before messages had
 //! parents and blocks) and 1.4.1 (the whole-archive writer, before
-//! documents) still import. Regenerate the 1.10.0 file with
+//! documents) still import. Regenerate the 1.11.0 file with
 //! `PCX_WRITE_GOLDEN=1`.
 
 use crate::capabilities::transfer::*;
@@ -29,7 +29,8 @@ use post_cortex_ports::storage::{StoredWorkspace, Stores};
 use post_cortex_ports::vectors::VectorMetadata;
 use uuid::Uuid;
 
-const GOLDEN: &str = include_str!("../../../../tests/fixtures/archive-1.10.0.json");
+const GOLDEN: &str = include_str!("../../../../tests/fixtures/archive-1.11.0.json");
+const GOLDEN_1_10_0: &str = include_str!("../../../../tests/fixtures/archive-1.10.0.json");
 const GOLDEN_1_9_0: &str = include_str!("../../../../tests/fixtures/archive-1.9.0.json");
 const GOLDEN_1_8_0: &str = include_str!("../../../../tests/fixtures/archive-1.8.0.json");
 const GOLDEN_1_7_0: &str = include_str!("../../../../tests/fixtures/archive-1.7.0.json");
@@ -137,6 +138,27 @@ async fn golden_archive() -> Vec<u8> {
                         input: serde_json::json!({ "path": "README.md" }),
                     }],
                 },
+                NewMessage {
+                    turn_id: "t3".into(),
+                    role: MessageRole::User,
+                    author: Some("pcx-agent".into()),
+                    source_session: None,
+                    timestamp: at(7),
+                    text: String::new(),
+                    tools: vec![],
+                    files: vec![],
+                    parent: Some("t2".into()),
+                    blocks: vec![MessageBlock::ToolResult {
+                        tool_use_id: "c1".into(),
+                        content: "# README".into(),
+                        is_error: false,
+                        images: vec![post_cortex_core::core::message::ImageRef {
+                            workspace_id: wid,
+                            sha256: "ab".repeat(32),
+                            media_type: "image/png".into(),
+                        }],
+                    }],
+                },
             ],
         )
         .await
@@ -215,12 +237,12 @@ async fn golden_archive() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn export_1_10_0_bytes_are_pinned() {
+async fn export_1_11_0_bytes_are_pinned() {
     let archive = String::from_utf8(golden_archive().await).unwrap();
     if std::env::var_os("PCX_WRITE_GOLDEN").is_some() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/archive-1.10.0.json"
+            "/tests/fixtures/archive-1.11.0.json"
         );
         std::fs::write(path, &archive).unwrap();
     }
@@ -355,6 +377,24 @@ async fn an_archive_of_1_9_0_still_imports() {
     let ports = crate::capabilities::transfer::tests::ports_over(stores.clone(), storage, 3);
     let data = crate::capabilities::transfer::tests::decode(GOLDEN_1_9_0.as_bytes()).unwrap();
     assert_eq!(data.format_version, "1.9.0");
+    let result =
+        crate::capabilities::transfer::tests::import(&ports, data, &ImportOptions::default())
+            .await
+            .unwrap();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(stores.sessions.session_exists(id(1)).await.unwrap());
+}
+
+/// The 1.10.0 archive of the same content (before a tool result's images)
+/// imports into a fresh store.
+#[tokio::test]
+async fn an_archive_of_1_10_0_still_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Arc::new(RealRocksDBStorage::new(dir.path()).await.unwrap());
+    let stores = Stores::of(Arc::clone(&storage));
+    let ports = crate::capabilities::transfer::tests::ports_over(stores.clone(), storage, 3);
+    let data = crate::capabilities::transfer::tests::decode(GOLDEN_1_10_0.as_bytes()).unwrap();
+    assert_eq!(data.format_version, "1.10.0");
     let result =
         crate::capabilities::transfer::tests::import(&ports, data, &ImportOptions::default())
             .await

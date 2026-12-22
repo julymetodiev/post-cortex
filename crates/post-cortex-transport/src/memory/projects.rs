@@ -23,6 +23,7 @@ pub async fn resolve_project(
             name: req.name,
             workspace: req.workspace,
             client: req.client,
+            dir: None,
         })
         .await
         .map_err(status)?;

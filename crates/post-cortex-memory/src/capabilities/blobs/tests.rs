@@ -58,10 +58,10 @@ fn task(workspace_id: Uuid, blobs: &[&BlobInfo]) -> PutDocument {
             .map(|b| post_cortex_proto::pb::Attachment {
                 sha256: b.id.to_string(),
                 name: "shot.png".into(),
-                media_type: b.image.media_type.as_str().into(),
+                media_type: b.kind.media_type.to_string(),
                 size: b.size,
-                width: b.image.width,
-                height: b.image.height,
+                width: b.kind.width,
+                height: b.kind.height,
             })
             .collect(),
         ..Default::default()
@@ -88,37 +88,120 @@ fn board() -> Writer<'static> {
     }
 }
 
+/// `memory` keeps `bytes` named `name` in `workspace_id`; what it kept.
+async fn put(memory: &Memory, workspace_id: Uuid, bytes: Vec<u8>, name: &str) -> BlobInfo {
+    memory
+        .blobs
+        .put(workspace_id, bytes, "", name)
+        .await
+        .unwrap()
+        .info
+}
+
 #[tokio::test]
-async fn an_image_is_put_once_by_its_sha256() {
+async fn a_file_is_put_once_by_its_sha256() {
     let (memory, _dir) = rocksdb_memory().await;
     let workspace_id = workspace(&memory).await;
-    let put = memory
+    let first = memory
         .blobs
-        .put(workspace_id, png(640, 480, 1), "")
+        .put(workspace_id, png(640, 480, 1), "", "shot.png")
         .await
         .unwrap();
+    assert!(first.stored);
+    let kept = first.info;
     assert_eq!(
-        (put.image.media_type, put.image.width, put.image.height),
-        (MediaType::Png, 640, 480)
+        (
+            kept.kind.media_type.clone(),
+            kept.kind.width,
+            kept.kind.height
+        ),
+        (MediaType::PNG, 640, 480)
     );
     let again = memory
         .blobs
-        .put(workspace_id, png(640, 480, 1), "")
+        .put(workspace_id, png(640, 480, 1), "", "other.png")
         .await
         .unwrap();
-    assert_eq!(again, put);
-    assert_eq!(memory.blobs.stat(workspace_id, &put.id).await.unwrap(), put);
+    assert_eq!((again.info.clone(), again.stored), (kept.clone(), false));
     assert_eq!(
-        memory.blobs.get(workspace_id, &put.id).await.unwrap().bytes,
+        memory.blobs.stat(workspace_id, &kept.id).await.unwrap(),
+        kept
+    );
+    assert_eq!(
+        memory
+            .blobs
+            .get(workspace_id, &kept.id)
+            .await
+            .unwrap()
+            .bytes,
         png(640, 480, 1)
     );
+    let svg = put(&memory, workspace_id, b"<svg/>".to_vec(), "logo.svg").await;
+    assert_eq!(svg.kind.media_type.as_str(), "image/svg+xml");
     assert!(matches!(
-        memory.blobs.put(workspace_id, b"<svg/>".to_vec(), "").await,
-        Err(BlobError::Refused(BlobRefused::NotAnImage))
+        memory
+            .blobs
+            .put(workspace_id, Vec::new(), "", "empty")
+            .await,
+        Err(BlobError::Refused(BlobRefused::Empty))
     ));
     assert!(matches!(
-        memory.blobs.put(Uuid::new_v4(), png(1, 1, 1), "").await,
+        memory
+            .blobs
+            .attach(workspace_id, b"log".to_vec(), " ")
+            .await,
+        Err(BlobError::Refused(BlobRefused::Unnamed))
+    ));
+    let attached = memory
+        .blobs
+        .attach(workspace_id, b"a log".to_vec(), "run.log")
+        .await
+        .unwrap();
+    assert_eq!(attached.bytes(), 5);
+    assert!(matches!(
+        memory
+            .blobs
+            .put(Uuid::new_v4(), png(1, 1, 1), "", "a.png")
+            .await,
         Err(BlobError::WorkspaceNotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn an_agent_reads_a_file_in_parts() {
+    let (memory, _dir) = rocksdb_memory().await;
+    let workspace_id = workspace(&memory).await;
+    let log = put(
+        &memory,
+        workspace_id,
+        b"line one\nline two\n".to_vec(),
+        "run.log",
+    )
+    .await;
+    let (_, part) = memory
+        .blobs
+        .read(workspace_id, &log.id, 5, Some(3))
+        .await
+        .unwrap();
+    assert_eq!(
+        part,
+        BlobPart::Text {
+            text: "one".into(),
+            offset: 5,
+            next: Some(8),
+            total: 18
+        }
+    );
+    let image = put(&memory, workspace_id, png(2, 2, 3), "a.png").await;
+    let (blob, part) = memory
+        .blobs
+        .read(workspace_id, &image.id, 0, None)
+        .await
+        .unwrap();
+    assert_eq!((part, blob.bytes), (BlobPart::Image, png(2, 2, 3)));
+    assert!(matches!(
+        memory.blobs.read(workspace_id, &log.id, 99, None).await,
+        Err(BlobError::Refused(BlobRefused::Offset { .. }))
     ));
 }
 
@@ -126,16 +209,8 @@ async fn an_image_is_put_once_by_its_sha256() {
 async fn a_document_names_only_blobs_its_workspace_has_and_the_rest_are_swept() {
     let (memory, _dir) = rocksdb_memory().await;
     let workspace_id = workspace(&memory).await;
-    let named = memory
-        .blobs
-        .put(workspace_id, png(2, 2, 1), "")
-        .await
-        .unwrap();
-    let loose = memory
-        .blobs
-        .put(workspace_id, png(3, 3, 2), "")
-        .await
-        .unwrap();
+    let named = put(&memory, workspace_id, png(2, 2, 1), "a.png").await;
+    let loose = put(&memory, workspace_id, png(3, 3, 2), "b.png").await;
     let elsewhere = BlobInfo {
         id: BlobId::of_digest(&[7; 32]),
         ..named.clone()

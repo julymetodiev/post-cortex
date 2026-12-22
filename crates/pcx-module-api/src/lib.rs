@@ -37,16 +37,16 @@ pub use memory_write::{MEMORY_WRITE, MemoryWrite};
 pub use module::{HostContext, Module, ModuleHost, ThroughHost, UsedTool};
 pub use module_available::{MODULE_AVAILABLE, ModuleAvailable};
 pub use pcx_module_core::{
-    AGENTS_DOMAIN, API_VERSION, AgentAuthor, ApiVersion, Capability, ConfigError, ConfigType,
-    DEFAULT_DEADLINE, DESCRIPTORS_ENV, DESCRIPTORS_FILE, DeclaredKind, DocumentKind, EVERY_MODULE,
-    Effect, Event, EventEnvelope, EventKind, FailurePolicy, FilesystemGrant, FormSchema,
-    HookSpecificOutput, KindError, LOG_LINES, LogLine, LogRing, LogSource, MAX_CALL_DEPTH,
-    Manifest, MemoryFilter, ModuleError, ModuleErrorKind, ModuleKind, OFFLINE_METADATA, Outcome,
-    PersonRole, Prompt, PromptArgument, PromptContent, PromptMessage, PromptRole, Resource, Rpc,
-    SOCKET_ENV, SchemaError, Scope, ServeError, Subscription, ToolOutput, ToolSpec, Visibility,
-    agent_may_call, channel, compatible, data_matches, descriptors, digest, document_kind,
-    effect_from_wire, grpc, json, metadata, name, narrower, request_scope, rpc, rpc_path, rpc_tool,
-    rpcs, uses,
+    AGENTS_DOMAIN, API_VERSION, AgentAuthor, ApiVersion, BASE64, Capability, ConfigError,
+    ConfigType, DEFAULT_DEADLINE, DESCRIPTORS_ENV, DESCRIPTORS_FILE, DeclaredKind, DocumentKind,
+    EVERY_MODULE, Effect, Event, EventEnvelope, EventKind, FailurePolicy, FilesystemGrant,
+    FormSchema, HookSpecificOutput, KindError, LOG_LINES, LogLine, LogRing, LogSource,
+    MAX_CALL_DEPTH, Manifest, MemoryFilter, ModuleError, ModuleErrorKind, ModuleKind,
+    OFFLINE_METADATA, Outcome, PersonRole, Prompt, PromptArgument, PromptContent, PromptMessage,
+    PromptRole, Resource, Rpc, SOCKET_ENV, SchemaError, Scope, ServeError, Subscription, ToolImage,
+    ToolOutput, ToolSpec, Visibility, agent_may_call, channel, compatible, data_matches,
+    descriptors, digest, document_kind, effect_from_wire, grpc, json, metadata, name, narrower,
+    request_scope, rpc, rpc_path, rpc_tool, rpcs, uses,
 };
 pub use serve::{main, serve};
 pub use slot::{Slot, Stop};

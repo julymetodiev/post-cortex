@@ -9,7 +9,7 @@
 
 use async_trait::async_trait;
 use pcx_module_api::model::ModelTool;
-use pcx_module_api::{Event, EventKind, ModuleError, Outcome};
+use pcx_module_api::{Event, EventKind, ModuleError, Outcome, ToolImage};
 use serde_json::Value;
 
 use crate::domain::Turn;
@@ -40,6 +40,31 @@ pub struct ToolAnswer {
     /// Whether it failed because its module runs on a runner that is not
     /// connected: nothing the model can do, the work waits for it.
     pub offline: bool,
+    /// The images it answered beside its text, with their bytes.
+    pub images: Vec<ToolImage>,
+}
+
+impl ToolAnswer {
+    /// A failed answer of `content`, which the model reads.
+    #[must_use]
+    pub fn failed(content: String) -> Self {
+        Self {
+            content,
+            is_error: true,
+            offline: false,
+            images: Vec::new(),
+        }
+    }
+}
+
+/// The bytes of the images a transcript names (docs/modules/agent.md).
+#[async_trait]
+pub trait Images: Send + Sync {
+    /// The bytes of `image`'s blob; none when it is no longer kept.
+    ///
+    /// # Errors
+    /// Memory refused or failed.
+    async fn load(&self, image: &ToolImage) -> Result<Option<Vec<u8>>, ModuleError>;
 }
 
 /// The tools the agent may call.

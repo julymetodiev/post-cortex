@@ -35,11 +35,24 @@ pub fn build_router(
     ct: &CancellationToken,
 ) -> Router {
     let mcp_host = host.clone();
+    let mcp_memory = Arc::clone(&memory);
     let mcp_service = StreamableHttpService::new(
-        move || Ok(McpService::new(mcp_host.clone(), MCP_INSTRUCTIONS)),
+        move || {
+            Ok(McpService::new(
+                mcp_host.clone(),
+                Arc::clone(&mcp_memory),
+                MCP_INSTRUCTIONS,
+            ))
+        },
         LocalSessionManager::default().into(),
-        host_policy
-            .apply(StreamableHttpServerConfig::default().with_cancellation_token(ct.child_token())),
+        host_policy.apply(
+            StreamableHttpServerConfig::default()
+                .with_cancellation_token(ct.child_token())
+                // A file attached whole (`attachment_put`) is one request.
+                .with_max_request_body_bytes(
+                    post_cortex_core::core::blob::MAX_ATTACH_REQUEST_BYTES,
+                ),
+        ),
     );
 
     // A request that carries a reach is held to it (docs/connect.md 4a).
@@ -73,6 +86,8 @@ const MCP_INSTRUCTIONS: &str = "Post-Cortex: Intelligent conversation memory sys
 
 #[cfg(test)]
 mod events_tests;
+#[cfg(test)]
+mod project_tests;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]

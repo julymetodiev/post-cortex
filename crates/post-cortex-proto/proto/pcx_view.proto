@@ -243,7 +243,7 @@ message Card {
   string priority_field = 3;
   // What holds it (a decision that waits): a banner when set.
   string alert_field = 4;
-  // Its images: an array of `pcx.v1.Attachment`; the first is its cover.
+  // Its files: an array of `pcx.v1.Attachment`; the first image is its cover.
   string cover_field = 5;
   // A link: its pull request or branch.
   string link_field = 6;

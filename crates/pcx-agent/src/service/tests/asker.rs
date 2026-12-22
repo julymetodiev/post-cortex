@@ -19,6 +19,7 @@ async fn the_prompt_is_written_as_who_asks_and_the_answers_as_the_speaker() {
         tools: &tools,
         hooks: &hooks,
         transcript: &kept,
+        images: &NoImages,
         context: None,
         settings: &settings,
         scope: &scope,

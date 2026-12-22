@@ -180,6 +180,11 @@ pub async fn initialize(db: &Surreal<Any>) -> Result<()> {
         DEFINE FIELD IF NOT EXISTS updated_at ON document TYPE string;
         DEFINE FIELD IF NOT EXISTS author ON document TYPE option<string>;
         DEFINE FIELD IF NOT EXISTS latest ON document TYPE bool;
+        -- The latest version's inverted time and keys, for a page to read
+        -- (document_page.rs); their indexes are data version 6's, after the
+        -- older rows got them.
+        DEFINE FIELD IF NOT EXISTS inv ON document TYPE option<int>;
+        DEFINE FIELD IF NOT EXISTS keys ON document TYPE option<array<string>>;
         DEFINE INDEX IF NOT EXISTS idx_document_version ON document FIELDS workspace_id, doc_id, version UNIQUE;
         DEFINE INDEX IF NOT EXISTS idx_document_latest ON document FIELDS workspace_id, latest, kind;
 

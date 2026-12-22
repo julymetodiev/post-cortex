@@ -64,4 +64,23 @@ message ToolResultBlock {
   string content = 2;
   // Whether the tool failed.
   bool is_error = 3;
+  // The images it answers beside its text (owner 2026-12-13: an agent sees
+  // the images attached to a task); a transcript keeps them without their
+  // bytes, a model's request with them (docs/modules/agent.md).
+  repeated ToolImage images = 4;
+}
+
+// An image a tool answers: a blob of a workspace. A tool's answer that
+// holds one (a field of this type anywhere in it) gives it to an agent as
+// an image, not as text (pcx_module_core::RpcTool).
+message ToolImage {
+  // The workspace whose blob it is.
+  string workspace_id = 1;
+  // The blob's SHA-256, in lowercase hex.
+  string sha256 = 2;
+  // Its media type: image/png, image/jpeg, image/webp or image/gif.
+  string media_type = 3;
+  // Its bytes: in a tool's answer and a model's request; empty in a
+  // transcript, which names the blob only.
+  bytes data = 4;
 }

@@ -75,11 +75,12 @@ impl Board for SourcePorts<'_> {
             .into_inner())
     }
 
-    async fn tasks(&self, board: &str) -> Result<Vec<TaskRecord>, ModuleError> {
+    async fn tasks(&self, board: &str, key_prefix: &str) -> Result<Vec<TaskRecord>, ModuleError> {
         let listed = self
             .boards()
             .list_tasks(self.scope.request(ListTasksRequest {
                 board: board.to_string(),
+                key_prefix: key_prefix.to_string(),
                 ..ListTasksRequest::default()
             })?)
             .await?
@@ -109,17 +110,20 @@ impl Board for SourcePorts<'_> {
             .boards()
             .get_task(self.scope.request(GetTaskRequest {
                 task: task.to_string(),
+                // An incident's findings read its comments' text.
+                full: true,
                 ..GetTaskRequest::default()
             })?)
             .await?
             .into_inner())
     }
 
-    async fn comment(&self, task: &str, text: &str) -> Result<(), ModuleError> {
+    async fn comment(&self, task: &str, text: &str, key: &str) -> Result<(), ModuleError> {
         self.boards()
             .add_comment(self.scope.request(AddCommentRequest {
                 task: task.to_string(),
                 text: text.to_string(),
+                key: Some(key.to_string()),
                 ..AddCommentRequest::default()
             })?)
             .await?;

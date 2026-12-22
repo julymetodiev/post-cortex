@@ -8,9 +8,9 @@ use pcx_module_api::{Effect, ToolSpec, Visibility};
 use serde_json::{Map, Value};
 
 use crate::tools::args::{
-    AdminRequest, AssembleContextRequest, GetStructuredSummaryRequest, ManageDocumentRequest,
-    ManageEntityRequest, ManageMessagesRequest, ManageWorkspaceRequest,
-    QueryConversationContextRequest, SemanticSearchRequest, SessionRequest,
+    AdminRequest, AssembleContextRequest, AttachmentPutRequest, AttachmentReadRequest,
+    GetStructuredSummaryRequest, ManageDocumentRequest, ManageEntityRequest, ManageMessagesRequest,
+    ManageWorkspaceRequest, QueryConversationContextRequest, SemanticSearchRequest, SessionRequest,
     UpdateConversationContextRequest,
 };
 
@@ -52,6 +52,18 @@ const SPECS: &[Spec] = &[
         description: "Everything for one task in one call, within token_budget: the user and project cards first, then the graph entities named in the query with their one-hop neighbourhood and what depends on them (at most half of what the cards leave), then the records that best match the query, ranked by the same search as semantic_search (only records that still hold, each shown as its passage for the query). With sources=messages or all, also adds captured conversation turns matching the query as excerpts. Returns ranked items, entity neighbourhood, dependency impact, and an LLM-ready formatted block. Scope: session or workspace.",
         effect: Effect::Read,
         schema: input_schema::<AssembleContextRequest>,
+    },
+    Spec {
+        name: "attachment_put",
+        description: "Attach a file you made (a log, a report) to a workspace: its text or its bytes in base64, and its name with its extension. Answers the attachment to name in attachments of task_add, task_update or comment. At most 50 MB.",
+        effect: Effect::Write,
+        schema: input_schema::<AttachmentPutRequest>,
+    },
+    Spec {
+        name: "attachment_read",
+        description: "Read a file attached to a task or a comment (its sha256), in parts: an image of at most 5 MB comes whole, as an image you see; a text in characters; any other file in bytes, as base64. Each part says the whole size and where the next starts (next).",
+        effect: Effect::Read,
+        schema: input_schema::<AttachmentReadRequest>,
     },
     Spec {
         name: "get_structured_summary",
@@ -103,7 +115,7 @@ const SPECS: &[Spec] = &[
     },
     Spec {
         name: "update_conversation_context",
-        description: "Add context updates to conversation. Supports single update or bulk mode with updates array.",
+        description: "Record what was learned in a session: a decision, a solved problem, a code change, a requirement, a definition, or a question and its answer. Write one update, or a bulk `updates` array. Every update names at least one entity and states at least one relation between entities named in that same update; a relation without `context` is refused. The keys of `content` follow `interaction_type`: qa question/answer, decision_made decision/rationale, problem_solved problem/solution, code_change file (or file_path)/changes (or diff), requirement_added requirement/description, concept_defined concept/definition; title/description are accepted by any type. A bulk write is atomic: one invalid item writes nothing. Set dry_run to validate without storing.",
         effect: Effect::Write,
         schema: input_schema::<UpdateConversationContextRequest>,
     },

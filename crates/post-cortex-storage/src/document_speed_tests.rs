@@ -111,3 +111,70 @@ async fn speed_of_a_run_s_steps() {
         timed(&surreal, "SurrealDB (mem)").await;
     }
 }
+
+/// Comments of one board read page by page, as a board's listing reads
+/// them (ops-ml 2026-12-21: 12 761 comments, 128 pages, each slower than
+/// the one before): every page of the kind's key, timed, the first and the
+/// last page apart.
+async fn every_page(store: &dyn DocumentStore, name: &str) {
+    const COMMENTS: usize = 13_000;
+    let ws = Uuid::new_v4();
+    let kind: DocumentKind = "board/comment".parse().unwrap();
+    let board = DocumentKey::new(5, [1; 16]);
+    for i in 0..COMMENTS {
+        let draft = DocumentDraft {
+            workspace_id: ws,
+            id: Uuid::new_v4(),
+            kind: kind.clone(),
+            data: DocumentData::Message {
+                type_name: "pcx.board.v1.Comment".into(),
+                bytes: vec![7; 120],
+            },
+            title: "Resolved after 5 min.".into(),
+            text: format!("Resolved after {i} min."),
+            author: None,
+            keys: vec![board, DocumentKey::new(1, [(i % 50) as u8; 16])],
+        };
+        store.put_document(draft, 0).await.unwrap();
+    }
+    let keys = [board];
+    let (mut after, mut pages, mut read) = (None, Vec::new(), 0);
+    let at = Instant::now();
+    loop {
+        let started = Instant::now();
+        let page = store
+            .latest_page(LatestQuery {
+                workspace_id: ws,
+                kind: &kind,
+                keys: &keys,
+                after,
+                limit: 100,
+            })
+            .await
+            .unwrap();
+        pages.push(started.elapsed());
+        read += page.documents.len();
+        assert_eq!(page.total, COMMENTS);
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(read, COMMENTS);
+    println!(
+        "{name}: {COMMENTS} documents in {} pages: {:?} in all; the first page {:?}, the last {:?}, at {}",
+        pages.len(),
+        at.elapsed(),
+        pages[0],
+        pages[pages.len() - 1],
+        Utc::now().to_rfc3339()
+    );
+}
+
+#[tokio::test]
+#[ignore = "a measurement, run by hand"]
+async fn speed_of_every_page_of_a_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let rocks = crate::RealRocksDBStorage::new(dir.path()).await.unwrap();
+    every_page(&rocks, "RocksDB").await;
+}

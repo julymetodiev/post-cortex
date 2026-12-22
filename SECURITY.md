@@ -33,6 +33,11 @@ release of the chain that pulls it in fixes it yet:
   signing inside SurrealDB's auth layer, which pcx does not expose.
 - `crypto-bigint 0.5` (RUSTSEC-2026-0387, timing). Fixed only in 0.7; `p256` and `p384`
   of `jsonwebtoken 10.4` (of `surrealdb 4.0.1`) require 0.5. The same JWT path as `rsa`.
+- `curve25519-dalek 4.1.3` (RUSTSEC-2026-0620, scalar multiplication in the AVX-512
+  backend, published 2026-11-29). Fixed only in 5.1.0, which needs `ed25519-dalek 3` and
+  `jsonwebtoken 12`; `jsonwebtoken 10.4` of `surrealdb 4.0.1` requires `ed25519-dalek 2`.
+  Versions 4.0.0 to 4.1.3 use that backend only when built with a nightly compiler; pcx
+  is built with stable. The same JWT path as `rsa`.
 - `heapless 0.8.0` (RUSTSEC-2026-0574 to RUSTSEC-2026-0582, published 2026-11-18). Fixed
   only in 0.9.4. It comes through `rstar 0.12`, which `geo 0.32` of `surrealdb 4.0.1`
   requires, and no `geo` release moves to `rstar 0.14`, the first on `heapless 0.9`.
@@ -42,7 +47,7 @@ release of the chain that pulls it in fixes it yet:
 - Unmaintained crates, which are notices, not vulnerabilities: `bincode 2.0.1` (3.0.0 is
   only a `compile_error!`; replacing it migrates stored data), `chrono`, `chrono-tz` and
   `humantime` (the time type of the workspace and of `surrealdb`, `cel-core` and
-  `object_store`), `number_prefix` (through `tokenizers`), `paste` (through
+  `object_store`), `number_prefix` and `fxhash` (through `tokenizers`), `paste` (through
   `candle-core`) and `atomic-polyfill` (only on targets pcx is not built for).
 
 An entry leaves the lists as soon as a release of its chain fixes it.

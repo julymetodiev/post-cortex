@@ -17,7 +17,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::domain::{self, AGENT, Call, Next, Turn};
-use crate::ports::{Hooks, Tools, Transcript};
+use crate::ports::{Hooks, Images, ToolAnswer, Tools, Transcript};
 use pcx_module_api::agent::{TurnEnd, TurnEvent, TurnRequest, TurnStop};
 
 /// An outcome's answer that blocks.
@@ -46,6 +46,8 @@ pub struct Agent<'a> {
     pub hooks: &'a dyn Hooks,
     /// The session's turns.
     pub transcript: &'a dyn Transcript,
+    /// The bytes of the images its transcript names.
+    pub images: &'a dyn Images,
     /// The context engine; none: the conversation goes as it is.
     pub context: Option<&'a dyn ContextEngine>,
     /// How it runs.
@@ -159,6 +161,7 @@ impl Agent<'_> {
             &request.tools,
             &request.withheld,
         );
+        let sees = self.sees_images(&model);
 
         let mut usage = Usage::default();
         let mut steps = 0;
@@ -194,7 +197,7 @@ impl Agent<'_> {
             let request = ModelRequest {
                 model: model.clone(),
                 system: system.clone(),
-                messages: domain::conversation(&turns),
+                messages: self.with_images(domain::conversation(&turns), sees).await?,
                 tools: tools.clone(),
                 max_tokens: self.settings.max_tokens,
                 tool_choice: ToolChoice::Auto,
@@ -353,29 +356,20 @@ impl Agent<'_> {
             )
             .await?;
         let answer = match blocked(&before) {
-            Some(reason) => crate::ports::ToolAnswer {
-                content: format!("Blocked: {reason}"),
-                is_error: true,
-                offline: false,
-            },
-            None if !given.iter().any(|t| t.name == call.name) => crate::ports::ToolAnswer {
-                content: format!("{} is not a tool of this turn", call.name),
-                is_error: true,
-                offline: false,
-            },
+            Some(reason) => ToolAnswer::failed(format!("Blocked: {reason}")),
+            None if !given.iter().any(|t| t.name == call.name) => {
+                ToolAnswer::failed(format!("{} is not a tool of this turn", call.name))
+            }
             None => {
                 // Stopped, a call still gets its result: the conversation
                 // the member goes on from keeps every call answered.
                 tokio::select! {
-                    () = self.scope.cancel.cancelled() => crate::ports::ToolAnswer {
-                        content: "A person stopped the turn while this ran.".to_string(),
-                        is_error: true,
-                        offline: false,
-                    },
-                    answer = self.tools.call(&call.name, call.input.clone()) => crate::ports::ToolAnswer {
+                    () = self.scope.cancel.cancelled() => ToolAnswer::failed(
+                        "A person stopped the turn while this ran.".to_string(),
+                    ),
+                    answer = self.tools.call(&call.name, call.input.clone()) => ToolAnswer {
                         content: domain::shown(answer.content),
-                        is_error: answer.is_error,
-                        offline: answer.offline,
+                        ..answer
                     },
                 }
             }
@@ -406,6 +400,7 @@ impl Agent<'_> {
                 tool_use_id: call.id,
                 content: answer.content,
                 is_error: answer.is_error,
+                images: answer.images,
             },
             answer.offline,
         ))
@@ -428,7 +423,8 @@ impl Agent<'_> {
     }
 
     /// Keep the turn `make` builds from a new id and the turn it follows
-    /// (the newest of `turns`) in the transcript, and in `turns`.
+    /// (the newest of `turns`) in the transcript, its images without their
+    /// bytes, and in `turns` whole (the turn's next requests send them).
     async fn keep_turn(
         &self,
         session: &str,
@@ -436,8 +432,17 @@ impl Agent<'_> {
         make: impl FnOnce(String, Option<String>) -> Turn,
     ) -> Result<(), ModuleError> {
         let turn = make(turn_id(), turns.last().map(|t| t.turn_id.clone()));
+        let kept = Turn {
+            blocks: turn
+                .blocks
+                .iter()
+                .cloned()
+                .map(domain::for_transcript)
+                .collect(),
+            ..turn.clone()
+        };
         self.transcript
-            .append(session, std::slice::from_ref(&turn))
+            .append(session, std::slice::from_ref(&kept))
             .await?;
         turns.push(turn);
         Ok(())
@@ -465,6 +470,7 @@ async fn tell(events: &mpsc::Sender<TurnEvent>, event: TurnEvent) {
 }
 
 mod ask;
+mod images;
 mod window;
 
 use ask::Asked;

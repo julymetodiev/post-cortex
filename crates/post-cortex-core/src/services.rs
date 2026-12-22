@@ -166,6 +166,11 @@ pub struct ResolveProjectRequest {
     pub workspace: Option<String>,
     /// The client asking, for the logs.
     pub client: Option<String>,
+    /// The directory the client works in, as its MCP calls name it
+    /// (`x-pcx-project`): bound to the project's workspace and session, so a
+    /// call of a module's tool from it that names no workspace works there.
+    #[serde(default)]
+    pub dir: Option<String>,
 }
 
 /// The workspace and session of a project.

@@ -1,13 +1,16 @@
 // Copyright (c) 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
-//! A task's page (ARCHITECTURE section 8, W24): buttons to edit, move and
-//! decide on it (each a dialog), its text, its images (drop, paste or
+//! A task's page (ARCHITECTURE section 8, W24): buttons to edit, move,
+//! decide on it and change its checklist (each a dialog), its text, its
+//! checklist's lines, its files (drop, paste or
 //! choose), what it waits on and what waits on it, its plan's tasks, its
 //! comments and decisions (a person approves one, with a note), a box to
 //! comment, and its details. `{{row.*}}` is its `TaskRecord`.
 
-use pcx_module_api::view::build::{action, asking, bar, dialog, form, node, source, stack, text};
+use pcx_module_api::view::build::{
+    ROW_ID, ROW_VERSION, action, asking, bar, dialog, form, lines, node, source, stack, text,
+};
 use pcx_module_api::view::{Component, Fields, Images, Markdown, Source, component, markdown};
 use serde_json::json as value;
 
@@ -15,9 +18,38 @@ use crate::domain::Risk;
 use crate::specs::path;
 use crate::view::{list, task_fields};
 
-/// The thread of the task in `{{row.*}}`, at `pointer`.
+/// The thread of the task in `{{row.*}}`, at `pointer`: its comments whole,
+/// as the page shows them.
 fn thread(pointer: &str) -> Source {
-    source(&path("GetTask"), value!({ "task": "{{row.id}}" }), pointer)
+    source(
+        &path("GetTask"),
+        value!({ "task": ROW_ID, "full": true }),
+        pointer,
+    )
+}
+
+/// The dialog that changes the task's checklist: lines added, checked,
+/// unchecked and removed, by id as the list shows them.
+fn checklist() -> Component {
+    dialog(
+        "Checklist",
+        value!({
+            "add": lines("Lines to add"),
+            "done": lines("Lines done (ids)"),
+            "undone": lines("Lines not done again (ids)"),
+            "remove": lines("Lines to remove (ids)")
+        }),
+        &[],
+        None,
+        action(
+            "Change the checklist",
+            &path("CheckTask"),
+            value!({ "task": ROW_ID, "version": ROW_VERSION, "add": "{{form.add}}",
+                     "done": "{{form.done}}", "undone": "{{form.undone}}",
+                     "remove": "{{form.remove}}" }),
+            None,
+        ),
+    )
 }
 
 /// The tasks of the thread at `pointer`, titled with their column.
@@ -44,7 +76,7 @@ fn edit() -> Component {
         action(
             "Save the task",
             &path("UpdateTask"),
-            value!({ "task": "{{row.id}}", "version": "{{row.version}}", "title": "{{form.title}}",
+            value!({ "task": ROW_ID, "version": ROW_VERSION, "title": "{{form.title}}",
                      "text": "{{form.text}}", "parent": "{{form.parent}}",
                      "assignee": "{{form.assignee}}",
                      "depends_on": { "tasks": "{{form.depends_on}}" },
@@ -73,7 +105,7 @@ fn decide() -> Component {
         action(
             "Record the decision",
             &path("Decide"),
-            value!({ "task": "{{row.id}}", "what": "{{form.what}}", "why": "{{form.why}}",
+            value!({ "task": ROW_ID, "what": "{{form.what}}", "why": "{{form.why}}",
                      "risk": "{{form.risk}}",
                      "stakes": { "amount": "{{form.amount}}", "currency": "{{form.currency}}",
                                  "branch": "{{form.branch}}", "reversible": "{{form.reversible}}" } }),
@@ -92,7 +124,7 @@ pub fn page() -> Component {
         action(
             "Move the task",
             &path("MoveTask"),
-            value!({ "task": "{{row.id}}", "version": "{{row.version}}", "column": "{{form.column}}" }),
+            value!({ "task": ROW_ID, "version": ROW_VERSION, "column": "{{form.column}}" }),
             None,
         ),
     );
@@ -101,13 +133,12 @@ pub fn page() -> Component {
         attach: Some(action(
             "Attach",
             &path("UpdateTask"),
-            value!({ "task": "{{row.id}}", "version": "{{row.version}}",
+            value!({ "task": ROW_ID, "version": ROW_VERSION,
                      "attachments": { "attachments": "{{images}}" } }),
             None,
         )),
     }));
-    let decided =
-        value!({ "decision": "{{row.id}}", "version": "{{row.version}}", "note": "{{form.note}}" });
+    let decided = value!({ "decision": ROW_ID, "version": ROW_VERSION, "note": "{{form.note}}" });
     let note = value!({ "note": text("A note for the record (optional)") });
     let approve = asking(
         action(
@@ -135,7 +166,7 @@ pub fn page() -> Component {
         action(
             "Comment",
             &path("AddComment"),
-            value!({ "task": "{{row.id}}", "text": "{{form.text}}" }),
+            value!({ "task": ROW_ID, "text": "{{form.text}}" }),
             None,
         ),
     );
@@ -144,10 +175,18 @@ pub fn page() -> Component {
         actions: Vec::new(),
     }));
     stack(vec![
-        bar(vec![edit(), mv, decide()]),
+        bar(vec![edit(), mv, decide(), checklist()]),
         node(component::Kind::Markdown(Markdown {
             content: Some(markdown::Content::Source(thread("/task/text"))),
         })),
+        list(
+            thread("/task/task/checks"),
+            "text",
+            "id",
+            Vec::new(),
+            "No checklist.",
+            false,
+        ),
         images,
         tasks("/waits_on", "It waits on nothing: it can start."),
         tasks("/waited_on_by", "Nothing waits on it."),

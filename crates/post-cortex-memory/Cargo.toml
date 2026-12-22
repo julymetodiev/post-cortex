@@ -26,6 +26,8 @@ prost.workspace = true
 prost-reflect.workspace = true
 # A blob's id: the SHA-256 of its bytes (W24).
 sha2.workspace = true
+# A binary part of an attachment, and one put, in base64 (attachment tools).
+base64.workspace = true
 
 
 # Async + serialisation

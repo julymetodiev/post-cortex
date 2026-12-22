@@ -12,6 +12,7 @@
 
 mod admin;
 mod assembly;
+mod blobs;
 mod documents;
 mod entities;
 mod messages;
@@ -23,6 +24,7 @@ mod workspaces;
 
 pub use admin::{Checkpoint, HealthPayload, Vectorized};
 pub use assembly::Assembled;
+pub use blobs::{AttachedBlob, AttachmentJson, BlobPart};
 pub use documents::{
     DocumentDeleted, DocumentHistory, DocumentJson, DocumentList, DocumentVersion, DocumentWritten,
 };

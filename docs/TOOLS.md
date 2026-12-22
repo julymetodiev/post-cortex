@@ -60,6 +60,8 @@ Generated from the operation table (`post-cortex-memory`, `tools::operations::OP
 | `blob.put` | `blobs::put` | - | Blobs/PutBlob | - | `BlobInfo` |
 | `blob.get` | `blobs::get` | - | Blobs/GetBlob | - | `BlobChunk` |
 | `blob.stat` | `blobs::stat` | - | Blobs/StatBlob | - | `BlobInfo` |
+| `blob.read` | `blobs::read` | `attachment_read` | Blobs/ReadBlob | - | `BlobPart` |
+| `blob.attach` | `blobs::put` | `attachment_put` | Blobs/AttachBlob | - | `AttachedBlob` |
 | `source.register` | `freshness::register` | - | RegisterSource | - | `RegisterSourceAck` |
 | `source.register_batch` | `freshness::register_batch` | - | RegisterSourceBatch | - | `RegisterSourceBatchAck` |
 | `freshness.check` | `freshness::check_batch` | - | CheckFreshness | - | `FreshnessReport` |
@@ -152,9 +154,11 @@ What each operation does to memory, and the request fields that name its session
 | `document.history` | read | - | `workspace_id` |
 | `document.list` | read | - | `workspace_id` |
 | `document.delete` | delete | - | `workspace_id` |
-| `blob.put` | write | - | `workspace_id` |
+| `blob.put` | write (+blob_bytes answer `stored_bytes`) | - | `workspace_id` |
 | `blob.get` | read | - | `workspace_id` |
 | `blob.stat` | read | - | `workspace_id` |
+| `blob.read` | read | - | `workspace_id` |
+| `blob.attach` | write (+blob_bytes answer `stored_bytes`) | - | `workspace_id` |
 | `source.register` | write | `session_id` | - |
 | `source.register_batch` | write | `session_id` | - |
 | `freshness.check` | read | - | - |
@@ -207,6 +211,22 @@ Everything for one task in one call, within token_budget: the user and project c
 Operations: `assemble` (Graph-aware context for a query).
 
 Arguments: `query` (required), `select`, `select_map`, `session_id`, `sources`, `token_budget`, `workspace_id`.
+
+### `attachment_put`
+
+Attach a file you made (a log, a report) to a workspace: its text or its bytes in base64, and its name with its extension. Answers the attachment to name in attachments of task_add, task_update or comment. At most 50 MB.
+
+Operations: `blob.attach` (Attach a file an agent made).
+
+Arguments: `base64`, `name` (required), `text`, `workspace_id` (required).
+
+### `attachment_read`
+
+Read a file attached to a task or a comment (its sha256), in parts: an image of at most 5 MB comes whole, as an image you see; a text in characters; any other file in bytes, as base64. Each part says the whole size and where the next starts (next).
+
+Operations: `blob.read` (A part of an attached file, for an agent).
+
+Arguments: `limit`, `offset`, `sha256` (required), `workspace_id` (required).
 
 ### `get_structured_summary`
 
@@ -274,7 +294,7 @@ Arguments: `action` (required), `description`, `key`, `name`, `query`, `seq`, `s
 
 ### `update_conversation_context`
 
-Add context updates to conversation. Supports single update or bulk mode with updates array.
+Record what was learned in a session: a decision, a solved problem, a code change, a requirement, a definition, or a question and its answer. Write one update, or a bulk `updates` array. Every update names at least one entity and states at least one relation between entities named in that same update; a relation without `context` is refused. The keys of `content` follow `interaction_type`: qa question/answer, decision_made decision/rationale, problem_solved problem/solution, code_change file (or file_path)/changes (or diff), requirement_added requirement/description, concept_defined concept/definition; title/description are accepted by any type. A bulk write is atomic: one invalid item writes nothing. Set dry_run to validate without storing.
 
 Operations: `record.write` (Write one record); `record.bulk_write` (Write records atomically, ids in input order); `record.validate` (Run every check of a write, store nothing (dry run)).
 

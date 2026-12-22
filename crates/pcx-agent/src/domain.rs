@@ -14,8 +14,10 @@ use pcx_module_api::model::{
 };
 use serde_json::Value;
 
+mod images;
 mod window;
 
+pub use images::{for_transcript, wanted, with_images};
 pub use window::{
     KEEP_RECENT_TOKENS, MAX_COMPACTION_DEFERRALS, carries, context_block, estimate, over,
     prompt_turn, shown, to_compact,
@@ -283,6 +285,7 @@ fn missing(message: &ModelMessage, next: &ModelMessage) -> Vec<Block> {
                     tool_use_id: id.clone(),
                     content: UNANSWERED.to_string(),
                     is_error: true,
+                    images: Vec::new(),
                 })
             }
             _ => None,

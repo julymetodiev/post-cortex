@@ -8,17 +8,21 @@
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
+use pcx_module_api::ToolImage;
 use pcx_module_api::grpc::GrpcChannel;
 use pcx_module_api::model::{Block, ModelFailure, ModelTool, Role};
 use pcx_module_api::{
     Event, EventKind, ModuleError, ModuleErrorKind, ModuleHost, Outcome, Scope, UsedTool,
 };
+use post_cortex_proto::pb::blobs_client::BlobsClient;
 use post_cortex_proto::pb::post_cortex_client::PostCortexClient;
-use post_cortex_proto::pb::{AppendMessagesRequest, CapturedMessage, ListMessagesRequest};
+use post_cortex_proto::pb::{
+    AppendMessagesRequest, BlobRequest, CapturedMessage, ListMessagesRequest,
+};
 use serde_json::Value;
 
 use crate::domain::Turn;
-use crate::ports::{Hooks, ToolAnswer, Tools, Transcript};
+use crate::ports::{Hooks, Images, ToolAnswer, Tools, Transcript};
 
 /// Turns read per page.
 const PAGE: u32 = 500;
@@ -183,11 +187,7 @@ impl Tools for HostPorts<'_> {
             .find(|t| t.tool.spec.name == name)
             .map(|t| t.tool.clone());
         let Some(tool) = found else {
-            return ToolAnswer {
-                content: format!("{name} is not one of the tools of this turn"),
-                is_error: true,
-                offline: false,
-            };
+            return ToolAnswer::failed(format!("{name} is not one of the tools of this turn"));
         };
         let named = input["workspace_id"]
             .as_str()
@@ -205,16 +205,39 @@ impl Tools for HostPorts<'_> {
                 content: output.data.map_or(output.text, |data| data.to_string()),
                 is_error: output.failed,
                 offline: false,
+                images: output.images,
             },
             Err(error) => ToolAnswer {
-                content: match &error.details {
+                offline: error.kind == ModuleErrorKind::Offline,
+                ..ToolAnswer::failed(match &error.details {
                     Some(details) => format!("{}\n\n{details}", error.message),
                     None => error.message.clone(),
-                },
-                is_error: true,
-                offline: error.kind == ModuleErrorKind::Offline,
+                })
             },
         }
+    }
+}
+
+#[async_trait]
+impl Images for HostPorts<'_> {
+    async fn load(&self, image: &ToolImage) -> Result<Option<Vec<u8>>, ModuleError> {
+        let request = self.scope.request(BlobRequest {
+            workspace_id: image.workspace_id.clone(),
+            sha256: image.sha256.clone(),
+        })?;
+        let mut chunks = match BlobsClient::new(self.channel.clone())
+            .get_blob(request)
+            .await
+        {
+            Ok(answer) => answer.into_inner(),
+            Err(status) if status.code() == tonic::Code::NotFound => return Ok(None),
+            Err(status) => return Err(status.into()),
+        };
+        let mut bytes = Vec::new();
+        while let Some(chunk) = chunks.message().await? {
+            bytes.extend_from_slice(&chunk.data);
+        }
+        Ok(Some(bytes))
     }
 }
 

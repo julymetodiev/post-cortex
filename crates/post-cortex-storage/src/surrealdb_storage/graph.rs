@@ -16,13 +16,15 @@
 //! Entity names are user data, so they are always bound as parameters,
 //! never spliced into SurrealQL.
 
+use std::collections::HashSet;
+
 use crate::port_error::Result;
 use serde::Deserialize;
 use surrealdb::types::SurrealValue;
 use tracing::debug;
 use uuid::Uuid;
 
-use crate::surrealdb_storage::ids::per_relation_table;
+use crate::surrealdb_storage::ids::{entity_id, per_relation_table};
 use crate::surrealdb_storage::records::EntityRecord;
 use post_cortex_core::core::context_update::{EntityData, EntityRelationship, RelationType};
 use surrealdb::Surreal;
@@ -117,22 +119,41 @@ pub async fn load_all_relationships(
     db: &Surreal<Any>,
     session_id: Uuid,
 ) -> Result<Vec<EntityRelationship>> {
-    let query = per_relation_table(
-        "SELECT in.name AS from_entity, out.name AS to_entity, context \
-         FROM {table} WHERE session_id = $session_id;",
+    // An edge's endpoints by their record keys, `{session}_{name}`
+    // ([`entity_id`]), not by `in.name` and `out.name`: a record link is
+    // one read of its entity for every edge (prod 2026-11-30, TiKV: 909
+    // edges of one table 1.6 s, 1131 of another 2.5 s; their keys 0.07 and
+    // 0.22 s). The session's entity names come with them, so an edge whose
+    // endpoint is not stored is left out, as a link to nothing was.
+    let query = format!(
+        "{} SELECT VALUE name FROM entity WHERE session_id = $session_id;",
+        per_relation_table(
+            "SELECT record::id(in) AS from_entity, record::id(out) AS to_entity, context \
+             FROM {table} WHERE session_id = $session_id;",
+        )
     );
     let mut response = db
         .query(query)
         .bind(("session_id", session_id.to_string()))
         .await?;
+    let stored: HashSet<String> = response
+        .take::<Vec<String>>(RelationType::ALL.len())?
+        .into_iter()
+        .collect();
+    let prefix = entity_id(session_id, "");
+    let name = |key: Option<String>| {
+        key?.strip_prefix(&prefix)
+            .filter(|name| stored.contains(*name))
+            .map(str::to_string)
+    };
 
     let mut all_relationships = Vec::new();
     for (index, rel_type) in RelationType::ALL.iter().enumerate() {
         let records: Vec<RelRecord> = response.take(index)?;
         all_relationships.extend(records.into_iter().filter_map(|r| {
             Some(EntityRelationship {
-                from_entity: r.from_entity?,
-                to_entity: r.to_entity?,
+                from_entity: name(r.from_entity)?,
+                to_entity: name(r.to_entity)?,
                 relation_type: *rel_type,
                 context: r.context.unwrap_or_default(),
             })

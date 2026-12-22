@@ -80,6 +80,8 @@ const RPCS: &[(&str, &str, &str, Effect)] = &[
     (BLOBS, "PutBlob", "", Effect::Write),
     (BLOBS, "GetBlob", "", Effect::Read),
     (BLOBS, "StatBlob", "", Effect::Read),
+    (BLOBS, "ReadBlob", "memory_attachment_read", Effect::Read),
+    (BLOBS, "AttachBlob", "memory_attachment_put", Effect::Write),
     (SERVICE, "ListWorkspaces", "", Effect::Read),
     (SERVICE, "CreateSession", "", Effect::Write),
     (SERVICE, "AddSessionToWorkspace", "", Effect::Write),

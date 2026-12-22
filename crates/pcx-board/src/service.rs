@@ -5,31 +5,16 @@
 //! rules applied to what they read and write (ARCHITECTURE section 8).
 //! Between the handlers and the ports.
 
+use std::collections::HashMap;
+
 use pcx_documents::{Documents, Item, Typed};
 use pcx_module_api::{ModuleError, ModuleErrorKind, PersonRole};
 use pcx_team::Act;
-use post_cortex_proto::board::{AddTaskRequest, UpdateTaskRequest};
 use prost::{Message, Name};
 
-use crate::domain::{self, Attachment, Board, Broken, Comment, Decision, Kind, Task};
-use crate::ports::{BoardEvent, Commits, Events, Records};
+use crate::domain::{self, Board, Comment, Decision, Kind, Task};
+use crate::ports::{Commits, Events, Records};
 use crate::team::TeamRules;
-
-/// A task with its discussion: what a task's detail shows.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Thread {
-    /// The task.
-    pub task: Placed,
-    /// Its comments, the oldest first.
-    pub comments: Vec<Item<Comment>>,
-    /// Its decisions, the oldest first.
-    pub decisions: Vec<Item<Decision>>,
-    /// The tasks related to it.
-    pub related: Related,
-    /// Why its branch's commits could not be read now; none: the task's
-    /// links hold the branch's commits now, or it has no branch.
-    pub commits_unread: Option<String>,
-}
 
 /// A task added, or the task of its key.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,167 +83,35 @@ impl<'a> Service<'a> {
         self
     }
 
-    /// A new task on `board`, at the end of its column, in its plan,
-    /// waiting on the tasks named; with a key the board has a task of
-    /// already, that task unchanged.
-    ///
-    /// # Errors
-    /// No such board; a column it does not have; an empty title; a key too
-    /// long; a plan or a dependency the board's rules refuse; an image
-    /// memory does not have.
-    pub async fn add_task(&self, task: AddTaskRequest) -> Result<Added, ModuleError> {
-        let owner = self.board(&task.board).await?;
-        let key = domain::key(task.key.as_deref()).map_err(broken)?;
-        if let Some(key) = &key {
-            let tasks = self.board_tasks(&owner.document.id).await?;
-            if let Some(known) = tasks.iter().find(|t| &t.data.key == key) {
-                let talk = self.talk(&known.document.id).await?;
-                return Ok(Added {
-                    task: placed(&owner.data, known.clone(), &tasks, &talk),
-                    existing: true,
-                });
-            }
-        }
-        let title = task.title.trim();
-        if title.is_empty() {
-            return Err(broken(Broken::Empty("title")));
-        }
-        let column = domain::column(&owner.data, task.column.as_deref()).map_err(broken)?;
-        if domain::closes(&owner.data, &column) {
-            self.authorize(Act::Close).await?;
-        }
-        let tasks = self.board_tasks(&owner.document.id).await?;
-        let board_tasks = by_id(&tasks);
-        let parent = task
-            .parent
-            .and_then(named)
-            .map(|p| on_board(&p, &board_tasks))
-            .transpose()?;
-        if let Some(parent) = &parent {
-            domain::plan(None, parent, &board_tasks).map_err(broken)?;
-        }
-        let depends_on = all_on_board(&task.depends_on, &board_tasks)?;
-        let depends_on = domain::dependencies(None, &depends_on, &board_tasks).map_err(broken)?;
-        let rank = domain::place(&column, None, None, &board_tasks).map_err(broken)?;
-        let data = Task {
-            title: title.to_string(),
-            board: owner.document.id,
-            column,
-            assignee: task.assignee,
-            labels: task.labels,
-            priority: task.priority,
-            links: Some(domain::Links::default()),
-            parent,
-            depends_on,
-            rank,
-            attachments: task.attachments,
-            key: key.unwrap_or_default(),
-        };
-        let added = self.create(Kind::Task, &data, &task.text).await?;
-        self.events
-            .emitted(BoardEvent::TaskCreated {
-                task: added.document.id.clone(),
-                board: added.data.board.clone(),
-                title: added.data.title.clone(),
-                column: added.data.column.clone(),
-            })
-            .await;
-        let tasks = with(tasks, &added);
-        // A new task has no comments or decisions yet.
-        Ok(Added {
-            task: placed(&owner.data, added, &tasks, &Talk::default()),
-            existing: false,
-        })
-    }
-
-    /// Change the task `edit` names from the version the caller read: a
-    /// held task too (its text is how its decision is discussed). A branch
-    /// links its commits.
-    ///
-    /// # Errors
-    /// No such task; it changed since that version (`Conflict`); a branch
-    /// on a board that names no repository; a plan or a dependency the
-    /// board's rules refuse; an image memory does not have.
-    pub async fn update_task(&self, edit: UpdateTaskRequest) -> Result<Placed, ModuleError> {
-        let current = self.task(&edit.task).await?;
-        let (id, version) = (current.document.id.clone(), edit.version);
-        let id = id.as_str();
-        let board = self.board(&current.data.board).await?;
-        let tasks = self.board_tasks(&board.document.id).await?;
-        let board_tasks = by_id(&tasks);
-        let mut task = current.data;
-        if let Some(title) = edit.title {
-            if title.trim().is_empty() {
-                return Err(broken(Broken::Empty("title")));
-            }
-            task.title = title.trim().to_string();
-        }
-        if let Some(assignee) = edit.assignee {
-            task.assignee = named(assignee);
-        }
-        if let Some(labels) = edit.labels {
-            task.labels = labels.labels;
-        }
-        if let Some(priority) = edit.priority {
-            task.priority = Some(priority);
-        }
-        if let Some(parent) = edit.parent {
-            task.parent = named(parent)
-                .map(|p| on_board(&p, &board_tasks))
-                .transpose()?;
-            if let Some(parent) = &task.parent {
-                domain::plan(Some(id), parent, &board_tasks).map_err(broken)?;
-            }
-        }
-        if let Some(depends_on) = edit.depends_on {
-            let depends_on = all_on_board(&depends_on.tasks, &board_tasks)?;
-            task.depends_on =
-                domain::dependencies(Some(id), &depends_on, &board_tasks).map_err(broken)?;
-        }
-        if let Some(attachments) = edit.attachments {
-            task.attachments = attachments.attachments;
-        }
-        let mut links = task.links.take().unwrap_or_default();
-        if let Some(pull_request) = edit.pull_request {
-            links.pull_request = Some(pull_request);
-        }
-        if let Some(branch) = edit.branch {
-            let repo = board.data.repo.as_deref().ok_or_else(|| {
-                ModuleError::new(
-                    ModuleErrorKind::FailedPrecondition,
-                    format!(
-                        "board {} names no repository for its branches",
-                        board.data.name
-                    ),
-                )
-            })?;
-            links.commits = self.commits.branch_commits(repo, &branch).await?;
-            links.branch = Some(branch);
-        }
-        task.links = Some(links);
-        let text = edit.text.unwrap_or(current.document.text);
-        let changed = self.change(Kind::Task, id, version, &task, &text).await?;
-        let tasks = with(tasks, &changed);
-        let talk = self.talk(id).await?;
-        Ok(placed(&board.data, changed, &tasks, &talk))
-    }
-
     /// The tasks of `board` in its columns' order, each column by rank
-    /// (in `column` when one is named), and its plans in the same order.
+    /// (in `column` when one is named; only those whose key starts with
+    /// `key_prefix` when one is), and its plans in the same order.
     ///
     /// # Errors
     /// No such board; a column it does not have; memory failed.
-    pub async fn tasks(&self, board: &str, column: Option<&str>) -> Result<Listing, ModuleError> {
+    pub async fn tasks(
+        &self,
+        board: &str,
+        column: Option<&str>,
+        key_prefix: Option<&str>,
+    ) -> Result<Listing, ModuleError> {
         let owner = self.board(board).await?;
         let only = column
             .map(|c| domain::column(&owner.data, Some(c)))
             .transpose()
             .map_err(broken)?;
-        // Read at once, not one after another: each is a few round trips.
-        let (tasks, talk) = tokio::try_join!(
-            self.board_tasks(&owner.document.id),
-            self.board_talk(&owner.document.id)
-        )?;
+        let tasks = self.board_tasks(&owner.document.id).await?;
+        let listed = |t: &Item<Task>| {
+            key_prefix.is_none_or(|p| t.data.key.starts_with(p))
+                && only.as_ref().is_none_or(|c| &t.data.column == c)
+        };
+        let answered = tasks.iter().filter(|t| listed(t));
+        let talk = match key_prefix {
+            None => self.board_talk(&owner.document.id, answered).await?,
+            // A key prefix names a few tasks: only their decisions are read,
+            // not the board's.
+            Some(_) => self.tasks_talk(answered).await?,
+        };
         let every: Vec<Placed> = in_order(&owner.data, &tasks)
             .into_iter()
             .map(|t| placed(&owner.data, t.clone(), &tasks, &talk))
@@ -268,84 +121,8 @@ impl<'a> Service<'a> {
             .filter(|p| p.standing.progress.is_some())
             .cloned()
             .collect();
-        let tasks = every
-            .into_iter()
-            .filter(|p| only.as_ref().is_none_or(|c| &p.task.data.column == c))
-            .collect();
+        let tasks = every.into_iter().filter(|p| listed(&p.task)).collect();
         Ok(Listing { tasks, plans })
-    }
-
-    /// Task `id` with its standing, comments, decisions, the tasks related
-    /// to it, and its branch's commits read now (docs/modules/board.md, git):
-    /// when they cannot be, the ones kept when it was linked, and why.
-    ///
-    /// # Errors
-    /// No such task; memory failed.
-    pub async fn thread(&self, id: &str) -> Result<Thread, ModuleError> {
-        let mut task = self.task(id).await?;
-        let id = task.document.id.clone();
-        let id = id.as_str();
-        let board = self.board(&task.data.board).await?;
-        let branch = task.data.links.as_ref().and_then(|l| l.branch.clone());
-        let commits_unread = match (board.data.repo.as_deref(), branch) {
-            (Some(repo), Some(branch)) => match self.commits.branch_commits(repo, &branch).await {
-                Ok(commits) => {
-                    task.data.links.get_or_insert_default().commits = commits;
-                    None
-                }
-                Err(e) => Some(e.message),
-            },
-            _ => None,
-        };
-        let tasks = self.board_tasks(&board.document.id).await?;
-        let talk = self.board_talk(&board.document.id).await?;
-        let task = placed(&board.data, task, &tasks, &talk);
-        let related = related(&board.data, &task, &tasks, &talk);
-        // The workspace's, newest first: the task's, oldest first.
-        let Talk {
-            comments,
-            decisions,
-        } = talk;
-        let mut comments: Vec<Item<Comment>> =
-            comments.into_iter().filter(|c| c.data.task == id).collect();
-        let mut decisions: Vec<Item<Decision>> = decisions
-            .into_iter()
-            .filter(|d| d.data.task == id)
-            .collect();
-        comments.reverse();
-        decisions.reverse();
-        Ok(Thread {
-            task,
-            comments,
-            decisions,
-            related,
-            commits_unread,
-        })
-    }
-
-    /// A comment on task `id` with its images, answering comment `answers`.
-    ///
-    /// # Errors
-    /// No such task or comment; an empty text; an image memory does not
-    /// have.
-    pub async fn comment(
-        &self,
-        id: &str,
-        text: &str,
-        answers: Option<String>,
-        attachments: Vec<Attachment>,
-    ) -> Result<Item<Comment>, ModuleError> {
-        let task = self.task(id).await?;
-        let id = task.document.id.as_str();
-        if let Some(answered) = &answers {
-            self.get::<Comment>(Kind::Comment, answered).await?;
-        }
-        let on = domain::OnTask {
-            task: id,
-            board: &task.data.board,
-        };
-        let comment = domain::comment(on, text, answers, attachments).map_err(broken)?;
-        self.create(Kind::Comment, &comment, text.trim()).await
     }
 
     async fn authorize(&self, act: Act) -> Result<(), ModuleError> {
@@ -401,39 +178,77 @@ impl<'a> Service<'a> {
         self.all(Kind::Task, Some((&of, &["board"]))).await
     }
 
-    /// The comments and decisions of task `id`.
+    /// How many comments task `id` has, and its decisions.
     async fn talk(&self, id: &str) -> Result<Talk, ModuleError> {
-        let of: Comment = of_task(id, |c: &mut Comment, task| c.task = task);
-        let (comments, decisions) = tokio::try_join!(
-            self.all(Kind::Comment, Some((&of, &["task"]))),
-            self.decisions_of(id)
-        )?;
+        let (comments, decisions) = tokio::try_join!(self.count(id), self.decisions_of(id))?;
         Ok(Talk {
-            comments,
+            counts: HashMap::from([(id.to_string(), comments)]),
             decisions,
         })
     }
 
-    /// The comments and decisions of the tasks of board `board`: read by the
-    /// board they name, so a listing reads its own board's, not the
-    /// workspace's (cf1763e8).
-    async fn board_talk(&self, board: &str) -> Result<Talk, ModuleError> {
-        let comments = Comment {
-            board: board.to_string(),
-            ..Comment::default()
-        };
-        let decisions = Decision {
+    /// How many comments task `id` has, as memory counts them: none read.
+    async fn count(&self, id: &str) -> Result<u32, ModuleError> {
+        let of: Comment = of_task(id, |c: &mut Comment, task| c.task = task);
+        let counted = Typed::new(self.docs, Kind::Comment.document())
+            .count((&of, &["task"]))
+            .await?;
+        // A count as the wire carries it, saturating (a task never has more).
+        Ok(u32::try_from(counted).unwrap_or(u32::MAX))
+    }
+
+    /// How many comments each of `tasks` has, counted at once.
+    async fn counts<'t>(
+        &self,
+        tasks: impl Iterator<Item = &'t Item<Task>>,
+    ) -> Result<HashMap<String, u32>, ModuleError> {
+        let ids: Vec<&str> = tasks.map(|t| t.document.id.as_str()).collect();
+        let counted = futures::future::try_join_all(ids.iter().map(|id| self.count(id))).await?;
+        Ok(ids.into_iter().map(str::to_string).zip(counted).collect())
+    }
+
+    /// The comments of task `id`, the newest first.
+    async fn comments_of(&self, id: &str) -> Result<Vec<Item<Comment>>, ModuleError> {
+        let of: Comment = of_task(id, |c: &mut Comment, task| c.task = task);
+        self.all(Kind::Comment, Some((&of, &["task"]))).await
+    }
+
+    /// How many comments each of `tasks` (of board `board`) has, counted, not
+    /// read (owner 2026-12-21: a listing read every comment of its board to
+    /// count them), and the decisions of the board's tasks: read by the board
+    /// they name, not the workspace's (cf1763e8).
+    async fn board_talk<'t>(
+        &self,
+        board: &str,
+        tasks: impl Iterator<Item = &'t Item<Task>>,
+    ) -> Result<Talk, ModuleError> {
+        let (counts, decisions) =
+            tokio::try_join!(self.counts(tasks), self.board_decisions(board))?;
+        Ok(Talk { counts, decisions })
+    }
+
+    /// The decisions of the tasks of board `board`, newest first: read by the
+    /// board they name.
+    async fn board_decisions(&self, board: &str) -> Result<Vec<Item<Decision>>, ModuleError> {
+        let of = Decision {
             board: board.to_string(),
             ..Decision::default()
         };
-        let (comments, decisions) = tokio::try_join!(
-            self.all(Kind::Comment, Some((&comments, &["board"]))),
-            self.all(Kind::Decision, Some((&decisions, &["board"])))
-        )?;
-        Ok(Talk {
-            comments,
-            decisions,
-        })
+        self.all(Kind::Decision, Some((&of, &["board"]))).await
+    }
+
+    /// How many comments each of `tasks` has, and their decisions, each
+    /// task's read by the task it names, at once.
+    async fn tasks_talk<'t>(
+        &self,
+        tasks: impl Iterator<Item = &'t Item<Task>>,
+    ) -> Result<Talk, ModuleError> {
+        let each = futures::future::try_join_all(tasks.map(|t| self.talk(&t.document.id))).await?;
+        Ok(each.into_iter().fold(Talk::default(), |mut all, talk| {
+            all.counts.extend(talk.counts);
+            all.decisions.extend(talk.decisions);
+            all
+        }))
     }
 
     /// The decisions of task `id`, the newest first.
@@ -489,11 +304,14 @@ mod fill;
 mod moves;
 mod placed;
 mod rules;
+mod tasks;
+mod thread;
 
 pub use decisions::Entry;
 pub use placed::{Placed, Related};
+pub use thread::{Remark, Thread, Whole};
 
-use placed::{Talk, by_id, in_order, named, placed, related, with};
+use placed::{Talk, by_id, in_order, named, placed, related, with, written};
 use rules::{all_on_board, broken, on_board};
 
 #[cfg(test)]

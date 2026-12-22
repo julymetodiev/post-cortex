@@ -27,10 +27,8 @@ impl Webhooks for Handlers {
     ) -> Result<Response<ReceiveResponse>, Status> {
         let scope = Scope::of(&request)?;
         let running = self.shared.get()?;
-        // One request at a time: a group's incident is added once.
-        let _one = running.one.lock().await;
         let world = HostWorld::new(running.channel.clone(), scope);
-        let answer = Service::new(&running.config, &world)
+        let answer = Service::new(&running.config, &world, &running.groups)
             .receive(request.into_inner())
             .await?;
         Ok(Response::new(answer))

@@ -14,7 +14,8 @@ pub fn broken(rule: Broken) -> ModuleError {
         Broken::Held { .. } | Broken::NotPending | Broken::NotApproved => {
             ModuleErrorKind::FailedPrecondition
         }
-        Broken::NotTheDecider { .. } => ModuleErrorKind::Denied,
+        Broken::NotTheDecider { .. } | Broken::NotTheAuthor { .. } => ModuleErrorKind::Denied,
+        Broken::UnknownComment { .. } => ModuleErrorKind::NotFound,
         Broken::Columns(_)
         | Broken::UnknownColumn { .. }
         | Broken::Empty(_)
@@ -27,7 +28,12 @@ pub fn broken(rule: Broken) -> ModuleError {
         | Broken::NotInColumn { .. }
         | Broken::LongKey { .. }
         | Broken::Ambiguous { .. }
-        | Broken::RunOfNoWorkflow { .. } => ModuleErrorKind::InvalidArgument,
+        | Broken::RunOfNoWorkflow { .. }
+        | Broken::EditNotFound { .. }
+        | Broken::EditNotOnce { .. }
+        | Broken::TextAndEdits
+        | Broken::UnknownLine { .. }
+        | Broken::DoneAndUndone { .. } => ModuleErrorKind::InvalidArgument,
     };
     ModuleError::new(kind, rule.to_string())
 }

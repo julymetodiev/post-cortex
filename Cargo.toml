@@ -127,6 +127,10 @@ sha2 = "0.11"
 hex = "0.4.3"
 # The media type and size of an image by its first bytes (memory's blobs).
 imagesize = "0.15"
+# The media type of any other file by its signature, else by its name's extension
+# (memory's blobs: a board's attachments, owner 2026-12-13).
+infer = { version = "0.22.0", default-features = false, features = ["std"] }
+mime_guess = { version = "2.0.5", default-features = false }
 # Memory's blobs on S3 (post-cortex-blobs).
 object_store = { version = "0.14", default-features = false, features = ["aws"] }
 dashmap = "6.2"
@@ -146,7 +150,7 @@ async-trait = "0.1"
 candle-core = "0.11"
 candle-nn = "0.11"
 candle-transformers = "0.11"
-tokenizers = "0.23"
+tokenizers = "1.0"
 hf-hub = "1.0"
 ort = { version = "=2.0.0-rc.15", default-features = false }
 model2vec-rs = { version = "0.4", default-features = false, features = ["onig"] }
@@ -177,9 +181,11 @@ webpki-roots = "1"
 cel-core = "0.5.1"
 cel-core-proto = "0.5.1"
 # SMTP for the mail module (docs/modules/mail.md), rustls as the rest.
-lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "pool", "tokio1", "tokio1-rustls", "ring", "rustls-native-certs"] }
-# A server's certificate verified against a name other than its URL's host (pcx-kube).
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "pool", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-native-certs"] }
+# A server's certificate verified against a name other than its URL's host (pcx-kube), and the
+# Discord Gateway's TLS: the aws-lc-rs provider, with post-quantum key exchange (rustls 0.23.48
+# deprecates ring's for lacking it; aws-lc-rs is in every build already, through surrealdb).
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 dialoguer = "0.12"
 toml = "1.2.1"
 # daemon.toml rewritten with its comments and layout (module settings).

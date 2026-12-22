@@ -14,8 +14,8 @@
 
 use prost::Message;
 use prost_reflect::{
-    DescriptorPool, DynamicMessage, MessageDescriptor, MethodDescriptor, ReflectMessage,
-    SerializeOptions,
+    DescriptorPool, DynamicMessage, Kind, MessageDescriptor, MethodDescriptor, ReflectMessage,
+    SerializeOptions, Value as Field,
 };
 use serde_json::Value;
 use tonic::codegen::http::uri::PathAndQuery;
@@ -23,12 +23,110 @@ use tonic::metadata::AsciiMetadataValue;
 
 use crate::grpc::GrpcChannel;
 use crate::tool::effect_from_wire;
-use crate::{Manifest, ModuleError, ModuleErrorKind, Scope, ToolOutput, ToolSpec, Visibility};
+use crate::{
+    Manifest, ModuleError, ModuleErrorKind, Scope, ToolImage, ToolOutput, ToolSpec, Visibility,
+};
 
 mod pools;
 mod schema;
 
 pub use pools::pools;
+
+/// The argument every module's tool takes: the workspace its call works in
+/// (docs/host.md, a call's workspace), a field of its request or not.
+const WORKSPACE: &str = "workspace_id";
+
+/// `schema`, of `request`, with the call's workspace as an argument when
+/// the request has no field of its own for it.
+fn with_workspace(
+    mut schema: serde_json::Map<String, Value>,
+    request: &MessageDescriptor,
+) -> serde_json::Map<String, Value> {
+    if request.get_field_by_name(WORKSPACE).is_none() {
+        let properties = schema
+            .entry("properties")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if let Value::Object(properties) = properties {
+            properties.insert(
+                WORKSPACE.to_string(),
+                serde_json::json!({
+                    "type": "string",
+                    "description": "The workspace; empty: the caller's, when its call has one."
+                }),
+            );
+        }
+    }
+    schema
+}
+
+/// The message a tool's answer holds to give an agent an image, not text
+/// (owner 2026-12-13; docs/modules/agent.md).
+const TOOL_IMAGE: &str = "pcx.blocks.v1.ToolImage";
+
+/// The images `message` holds at any depth (fields of [`TOOL_IMAGE`]),
+/// taken out of it, in the order of its fields.
+///
+/// # Errors
+/// `Internal` for an image that does not read as one.
+fn take_images(message: &mut DynamicMessage) -> Result<Vec<ToolImage>, ModuleError> {
+    let mut images = Vec::new();
+    let fields: Vec<_> = message.descriptor().fields().collect();
+    for field in fields {
+        let Kind::Message(kind) = field.kind() else {
+            continue;
+        };
+        if !message.has_field(&field) {
+            continue;
+        }
+        if kind.full_name() == TOOL_IMAGE {
+            match message.take_field(&field) {
+                Some(Field::Message(one)) => images.push(image(&one)?),
+                Some(Field::List(many)) => {
+                    for one in many {
+                        if let Field::Message(one) = one {
+                            images.push(image(&one)?);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        match message.get_field_mut(&field) {
+            Field::Message(inner) => images.extend(take_images(inner)?),
+            Field::List(many) => {
+                for one in many {
+                    if let Field::Message(inner) = one {
+                        images.extend(take_images(inner)?);
+                    }
+                }
+            }
+            Field::Map(entries) => {
+                for one in entries.values_mut() {
+                    if let Field::Message(inner) = one {
+                        images.extend(take_images(inner)?);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(images)
+}
+
+/// `message`, a [`TOOL_IMAGE`], as a tool's image.
+///
+/// # Errors
+/// `Internal` when it does not read as one.
+fn image(message: &DynamicMessage) -> Result<ToolImage, ModuleError> {
+    let image: post_cortex_proto::blocks::ToolImage = message.transcode_to().map_err(|e| {
+        ModuleError::new(
+            ModuleErrorKind::Internal,
+            format!("a tool's image does not read: {e}"),
+        )
+    })?;
+    Ok(image.into())
+}
 
 /// One RPC of a module, as a tool.
 #[derive(Debug, Clone)]
@@ -99,7 +197,7 @@ pub fn tools_in(manifest: &Manifest, pool: &DescriptorPool) -> Result<Vec<RpcToo
                 spec: ToolSpec {
                     name: rpc.tool.clone(),
                     description: schema::comments(&found),
-                    input_schema: schema::object(&found.input()),
+                    input_schema: with_workspace(schema::object(&found.input()), &found.input()),
                     visibility,
                     effect,
                 },
@@ -188,7 +286,9 @@ impl RpcTool {
     }
 
     /// Call it through `channel` in `scope` with the JSON `input`: its
-    /// answer as JSON, its data (an RPC's answer has no text for a person).
+    /// answer as JSON, its data (an RPC's answer has no text for a person),
+    /// and the images it holds beside it, taken out of the data (each a
+    /// `pcx.blocks.v1.ToolImage`).
     ///
     /// # Errors
     /// `InvalidArgument` for input that does not read as the request; the
@@ -200,10 +300,24 @@ impl RpcTool {
         input: Value,
     ) -> Result<ToolOutput, ModuleError> {
         let name = &self.spec.name;
-        let input = match input {
+        let mut input = match input {
             Value::Null => Value::Object(serde_json::Map::new()),
             input => input,
         };
+        // The call's workspace: its scope's, else the one its input names,
+        // else the one its reach holds; the argument leaves the input when
+        // the request has no field for it.
+        let named = input
+            .get(WORKSPACE)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if self.request.get_field_by_name(WORKSPACE).is_none()
+            && let Value::Object(fields) = &mut input
+        {
+            fields.remove(WORKSPACE);
+        }
+        let scope = &scope.for_tool(&named);
         let message = DynamicMessage::deserialize(self.request.clone(), &input).map_err(|e| {
             // The decoder names a key it does not know, not where it is.
             let reason =
@@ -213,7 +327,8 @@ impl RpcTool {
                 self.request.full_name()
             ))
         })?;
-        let response = self.call_message(channel, scope, &message, None).await?;
+        let mut response = self.call_message(channel, scope, &message, None).await?;
+        let images = take_images(&mut response)?;
         let options = SerializeOptions::new()
             .use_proto_field_name(true)
             .skip_default_fields(false);
@@ -225,6 +340,9 @@ impl RpcTool {
                     format!("{name}: its answer does not map to JSON: {e}"),
                 )
             })?;
-        Ok(ToolOutput::answer(String::new(), data))
+        Ok(ToolOutput {
+            images,
+            ..ToolOutput::answer(String::new(), data)
+        })
     }
 }

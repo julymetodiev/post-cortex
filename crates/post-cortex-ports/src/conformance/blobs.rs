@@ -11,9 +11,9 @@ use chrono::{DateTime, Duration, Utc};
 use crate::conformance::at as second;
 use uuid::Uuid;
 
-use post_cortex_core::core::blob::{BlobId, BlobInfo, Image, MediaType};
+use post_cortex_core::core::blob::{BlobId, BlobInfo, BlobKind, MediaType};
 
-use crate::blobs::{Blob, BlobStore};
+use crate::blobs::{Blob, BlobStore, Stored};
 
 /// A blob of `bytes`, put at `at` (its id is made up: a store does not
 /// hash).
@@ -22,8 +22,8 @@ fn blob(seed: u8, bytes: &[u8], at: DateTime<Utc>) -> Blob {
         info: BlobInfo {
             id: BlobId::of_digest(&[seed; 32]),
             size: bytes.len() as u64,
-            image: Image {
-                media_type: MediaType::Webp,
+            kind: BlobKind {
+                media_type: MediaType::WEBP,
                 width: 640,
                 height: 480,
             },
@@ -38,7 +38,13 @@ pub async fn a_blob_round_trips(store: &dyn BlobStore) -> Case {
     let workspace = Uuid::new_v4();
     let put = blob(1, &[0, 1, 2, 127, 128, 255], second(0));
     let kept = store.put_blob(workspace, put.clone()).await?;
-    assert_eq!(kept, put.info);
+    assert_eq!(
+        kept,
+        Stored {
+            info: put.info.clone(),
+            stored: true
+        }
+    );
     assert_eq!(
         store.get_blob(workspace, &put.info.id).await?,
         Some(put.clone())
@@ -51,14 +57,16 @@ pub async fn a_blob_round_trips(store: &dyn BlobStore) -> Case {
     Ok(())
 }
 
-/// A blob put again is not written again: the first one stays.
+/// A blob put again is not written again: the first one stays, and the
+/// put says nothing was written.
 pub async fn a_blob_is_written_once(store: &dyn BlobStore) -> Case {
     let workspace = Uuid::new_v4();
     let first = blob(2, b"same", second(0));
-    store.put_blob(workspace, first.clone()).await?;
+    assert!(store.put_blob(workspace, first.clone()).await?.stored);
     let again = blob(2, b"same", second(0) + Duration::hours(1));
     let kept = store.put_blob(workspace, again).await?;
-    assert_eq!(kept.put_at, first.info.put_at);
+    assert_eq!(kept.info.put_at, first.info.put_at);
+    assert!(!kept.stored);
     assert!(store.delete_blob(workspace, &first.info.id).await?);
     Ok(())
 }

@@ -5,9 +5,12 @@
 //! its board's tasks (what waits on it, ready, a plan's progress), how many
 //! comments it has and the decision that holds it. Not stored.
 
-use pcx_documents::Item;
+use std::collections::HashMap;
 
-use crate::domain::{self, Board, Comment, Decision, DecisionRules, Standing, Task};
+use pcx_documents::Item;
+use post_cortex_proto::board::Progress;
+
+use crate::domain::{self, Board, Decision, DecisionRules, Standing, Task};
 
 /// A task with what the board works out for it.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,13 +23,30 @@ pub struct Placed {
     pub comments: u32,
     /// What the decision that holds it decided; none: none holds it.
     pub held_by: Option<String>,
+    /// How many comments came after its text was last set; none: not
+    /// known yet.
+    pub comments_since_text: Option<u32>,
+    /// Its checklist's lines done, of all; none: it has none.
+    pub checklist: Option<Progress>,
+    /// The characters of its text (a write's answer leaves the text out).
+    pub text_size: u32,
+    /// For a change by edits of its text: how many it applied.
+    pub edits_applied: u32,
 }
 
-/// Comments and decisions, of one task or of every task.
+/// `placed` as a write answers it: without its text, which the writer has
+/// (docs/modules/board.md, a write answers short).
+pub fn written(mut placed: Placed) -> Placed {
+    placed.task.document.text.clear();
+    placed
+}
+
+/// How many comments tasks have, and their decisions.
 #[derive(Debug, Default)]
 pub struct Talk {
-    /// The comments.
-    pub comments: Vec<Item<Comment>>,
+    /// How many comments each task has, by its id; a task not named has none
+    /// counted.
+    pub counts: HashMap<String, u32>,
     /// The decisions, the newest first.
     pub decisions: Vec<Item<Decision>>,
 }
@@ -44,17 +64,22 @@ pub fn by_id(items: &[Item<Task>]) -> Vec<(&str, &Task)> {
 pub fn placed(board: &Board, task: Item<Task>, tasks: &[Item<Task>], talk: &Talk) -> Placed {
     let id = task.document.id.as_str();
     let standing = domain::standing(board, id, &task.data, &by_id(tasks));
-    let comments = talk.comments.iter().filter(|c| c.data.task == id).count();
+    let comments = talk.counts.get(id).copied().unwrap_or_default();
     let held_by = talk
         .decisions
         .iter()
         .find(|d| d.data.task == id && d.data.pending())
         .map(|d| d.data.what.clone());
+    // A count as the wire carries it, saturating (a text is never longer).
+    let text_size = u32::try_from(task.document.text.chars().count()).unwrap_or(u32::MAX);
     Placed {
         standing,
-        // A count as the wire carries it, saturating (a task never has more).
-        comments: u32::try_from(comments).unwrap_or(u32::MAX),
+        comments,
         held_by,
+        comments_since_text: domain::comments_since_text(&task.data, comments),
+        checklist: domain::checklist(&task.data.checks),
+        text_size,
+        edits_applied: 0,
         task,
     }
 }
@@ -86,6 +111,18 @@ pub struct Related {
     pub waits_on: Vec<Placed>,
     /// The tasks that wait on it.
     pub waited_on_by: Vec<Placed>,
+}
+
+impl Related {
+    /// Every task of it: its plan, its plan's tasks, those it waits on and
+    /// those that wait on it.
+    pub fn all(&self) -> impl Iterator<Item = &Placed> {
+        self.plan
+            .iter()
+            .chain(&self.plan_tasks)
+            .chain(&self.waits_on)
+            .chain(&self.waited_on_by)
+    }
 }
 
 /// The tasks related to `task` (placed as `placed` answers it) among

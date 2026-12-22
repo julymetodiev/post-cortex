@@ -20,8 +20,9 @@ service Boards {
   // Add a task to a board, in its first column unless another is named; a
   // key the board knows answers its task unchanged.
   rpc AddTask(AddTaskRequest) returns (TaskRecord);
-  // Change a task's title, text, assignee, labels, priority, plan, the
-  // tasks it waits on, images, branch (links its commits) or pull request.
+  // Change a task's title, text (whole, or parts of it by edits),
+  // assignee, labels, priority, plan, the tasks it waits on, files,
+  // branch (links its commits) or pull request.
   rpc UpdateTask(UpdateTaskRequest) returns (TaskRecord);
   // Move a task to a column of its board, before a task of it (none: at
   // the end), and to another plan, with a note kept as a comment; refused
@@ -30,10 +31,23 @@ service Boards {
   rpc MoveTask(MoveTaskRequest) returns (TaskRecord);
   // The tasks of a board, of one column when named.
   rpc ListTasks(ListTasksRequest) returns (TaskList);
-  // One task with its comments and decisions.
+  // One task with its decisions and its comments: each comment as its head
+  // (title, author, time, size) unless named in comments, or full asks
+  // them all whole.
   rpc GetTask(GetTaskRequest) returns (Thread);
+  // Add lines to a task's checklist, check them as done or not done, or
+  // remove them, by id, from the version read.
+  rpc CheckTask(CheckTaskRequest) returns (TaskRecord);
   // Comment on a task, or answer a comment.
   rpc AddComment(AddCommentRequest) returns (CommentRecord);
+  // Give one's own comment a new text, from the version read: a mistake of
+  // one's own fixed in place (its earlier versions stay in the history).
+  // Only its author edits it.
+  rpc UpdateComment(UpdateCommentRequest) returns (CommentRecord);
+  // Delete one's own comment, from the version read, with its history: what
+  // was said by mistake or by a sender that repeated itself. Only its
+  // author deletes it.
+  rpc DeleteComment(DeleteCommentRequest) returns (DeletedComment);
   // Record a decision on a task: what and why, and what it risks. A risk
   // other than none holds the task until it is approved: at once when the
   // trust a person gave the team covers it (say what is at stake: amount
@@ -144,11 +158,32 @@ message Task {
   // Where it sorts in its column: a fractional index between its
   // neighbours; empty for a task written before W24 (after the ranked).
   string rank = 10;
-  // Its images: blobs of its workspace.
+  // Its files (any type): blobs of its workspace.
   repeated pcx.v1.Attachment attachments = 11;
   // The key it was added with (e.g. an alert group's), unique on its
   // board; empty: none (W27).
   string key = 12;
+  // How many comments it had when its text was last set.
+  uint32 text_comments = 13;
+  // Its version that last set its text; 0: not known yet (written
+  // before it was kept, until the board module fills it at start).
+  uint64 text_version = 14;
+  // Its checklist: the lines left, in order.
+  repeated Check checks = 15;
+}
+
+// A line of a task's checklist.
+message Check {
+  // Its id, unique in its task.
+  string id = 1;
+  // What it says.
+  string text = 2;
+  // Whether it is done.
+  bool done = 3;
+  // Who checked it; unset: not done.
+  optional string checked_by = 4;
+  // The task's version that checked it; unset: not done.
+  optional uint64 checked_in = 5;
 }
 
 // A comment on a task (document board/comment, titled by title); what it
@@ -160,11 +195,16 @@ message Comment {
   optional string answers = 2;
   // Its first line, as its title.
   string title = 3;
-  // Its images: blobs of its workspace.
+  // Its files (any type): blobs of its workspace.
   repeated pcx.v1.Attachment attachments = 4;
   // Its task's board, by id, to list a board's comments by; empty: written
   // before it was kept, until the board module fills it at start.
   string board = 5;
+  // The comments of its task it corrects, by id.
+  repeated string corrects = 6;
+  // The key it was added with (e.g. an alert group's change), unique on its
+  // task; empty: none.
+  string key = 7;
 }
 
 // A decision on a task (document board/decision, titled by what).
@@ -231,7 +271,8 @@ message TaskRecord {
   uint64 version = 2;
   // The task.
   Task task = 3;
-  // What it is about.
+  // What it is about; empty in a write's answer (add, update, move,
+  // check): the caller has it, task_get reads it.
   string text = 4;
   // When it was last changed.
   google.protobuf.Timestamp updated_at = 5;
@@ -252,6 +293,17 @@ message TaskRecord {
   // For AddTask with a key: the board had a task with that key already,
   // answered unchanged (W27).
   bool existing = 12;
+  // How many comments were written after its text was last set; unset:
+  // not known yet.
+  optional uint32 comments_since_text = 13;
+  // Its checklist's lines done, of all; unset: it has none.
+  Progress checklist = 14;
+  // The characters of its text, in every answer (a write's leaves the text
+  // out).
+  uint32 text_size = 15;
+  // For UpdateTask with edits: how many it applied (all, or the call is
+  // refused and nothing changes); 0 otherwise.
+  uint32 edits_applied = 16;
 }
 
 // A plan's progress: its done tasks, of those not canceled.
@@ -274,6 +326,17 @@ message CommentRecord {
   google.protobuf.Timestamp updated_at = 4;
   // Who wrote it; unset: unknown.
   optional string author = 5;
+  // The characters of its text.
+  uint32 size = 6;
+  // Whether text is its whole text; false: its head only (text empty).
+  bool whole = 7;
+  // The comments of its task that correct it, by id, oldest first.
+  repeated string corrected_by = 8;
+  // Its version: an edit names it; above 1, it was edited.
+  uint64 version = 9;
+  // In the answer of an add with a key: whether the task had a comment with
+  // that key already (it is answered unchanged).
+  bool existing = 10;
 }
 
 // A decision as the board keeps it.
@@ -294,7 +357,8 @@ message DecisionRecord {
 message Thread {
   // The task.
   TaskRecord task = 1;
-  // Its comments, oldest first.
+  // Its comments, oldest first: heads, but those GetTask named or all
+  // with full.
   repeated CommentRecord comments = 2;
   // Its decisions, oldest first.
   repeated DecisionRecord decisions = 3;
@@ -310,6 +374,8 @@ message Thread {
   // the branch gone), so task.links.commits are those of when it was last
   // linked; empty: they are the branch's now, or it has no branch.
   string commits_unread = 8;
+  // When its text was last set; unset: not known yet.
+  google.protobuf.Timestamp text_set_at = 9;
 }
 
 // Create a board.
@@ -379,12 +445,14 @@ message AddTaskRequest {
   optional string parent = 9;
   // The tasks of the board it waits on (short ids too).
   repeated string depends_on = 10;
-  // Its images: blobs put in the workspace.
+  // Its files (any type): blobs put in the workspace (attachment_put).
   repeated pcx.v1.Attachment attachments = 11;
   // A key, unique on the board (at most 200 characters): a task of the
   // board with it already is answered unchanged, so a sender that adds
   // the same thing twice gets one task (W27); unset: none.
   optional string key = 12;
+  // Its checklist: the lines left, in order.
+  repeated string checks = 13;
 }
 
 // The labels of a task.
@@ -399,9 +467,9 @@ message TaskIds {
   repeated string tasks = 1;
 }
 
-// The images of a task.
+// The files of a task.
 message Attachments {
-  // The images.
+  // The files.
   repeated pcx.v1.Attachment attachments = 1;
 }
 
@@ -433,8 +501,40 @@ message UpdateTaskRequest {
   optional string parent = 11;
   // The tasks it waits on (short ids too); unset: unchanged.
   TaskIds depends_on = 12;
-  // Its images; unset: unchanged.
+  // Its files; unset: unchanged.
   Attachments attachments = 13;
+  // Parts of its text replaced, in order, each old_text found exactly
+  // once in the text the one before left; one that does not apply
+  // changes nothing. Not with text.
+  repeated TextEdit edits = 14;
+}
+
+// A part of a task's text replaced.
+message TextEdit {
+  // The exact text replaced: it occurs exactly once.
+  string old_text = 1;
+  // What takes its place; empty: it is deleted.
+  string new_text = 2;
+}
+
+// Change a task's checklist: lines added, done, undone and removed, in
+// that order, in one new version.
+message CheckTaskRequest {
+  // The workspace; empty: the caller's, when its call has one.
+  string workspace_id = 1;
+  // The task's id, or its short id: its first 8 characters or more, as
+  // the app shows it.
+  string task = 2;
+  // The version of the task you read: a change since then is a conflict.
+  uint64 version = 3;
+  // New lines, added at the end, by their text.
+  repeated string add = 4;
+  // The lines checked as done, by id.
+  repeated string done = 5;
+  // The lines checked as not done again, by id.
+  repeated string undone = 6;
+  // The lines removed, by id.
+  repeated string remove = 7;
 }
 
 // Move a task.
@@ -467,6 +567,10 @@ message ListTasksRequest {
   string board = 2;
   // Only this column; empty: every column.
   string column = 3;
+  // Only the tasks whose key starts with it (e.g. an alert group's
+  // incidents), each with its own comments and decisions read; empty:
+  // every task.
+  string key_prefix = 4;
 }
 
 // Tasks.
@@ -499,6 +603,11 @@ message GetTaskRequest {
   // The task's id, or its short id: its first 8 characters or more, as
   // the app shows it.
   string task = 2;
+  // Comments of the task answered whole, by id or short id; the others
+  // are answered as their heads.
+  repeated string comments = 3;
+  // Every comment answered whole.
+  bool full = 4;
 }
 
 // Comment on a task.
@@ -512,8 +621,47 @@ message AddCommentRequest {
   string text = 3;
   // The comment it answers, by id; unset: none.
   optional string answers = 4;
-  // Its images: blobs put in the workspace.
+  // Its files (any type): blobs put in the workspace (attachment_put).
   repeated pcx.v1.Attachment attachments = 5;
+  // Comments of the same task it corrects (ids or short ids): they stay,
+  // answered with corrected_by naming this one.
+  repeated string corrects = 6;
+  // A key, unique on the task (at most 200 characters): a comment of the
+  // task with it already is answered unchanged, so a sender that says the
+  // same thing twice (a retry) leaves one comment; unset: none.
+  optional string key = 7;
+}
+
+// Edit one's own comment.
+message UpdateCommentRequest {
+  // The workspace; empty: the caller's, when its call has one.
+  string workspace_id = 1;
+  // The comment's id.
+  string comment = 2;
+  // The version of the comment you read: a change since then is a
+  // conflict.
+  uint64 version = 3;
+  // Its new text, in Markdown.
+  string text = 4;
+}
+
+// Delete one's own comment.
+message DeleteCommentRequest {
+  // The workspace; empty: the caller's, when its call has one.
+  string workspace_id = 1;
+  // The comment's id.
+  string comment = 2;
+  // The version of the comment you read: a change since then is a
+  // conflict.
+  uint64 version = 3;
+}
+
+// A deleted comment.
+message DeletedComment {
+  // Its id.
+  string id = 1;
+  // Its task's id.
+  string task = 2;
 }
 
 // Record a decision.

@@ -1,36 +1,107 @@
 syntax = "proto3";
 package pcx.v1;
 
-// Memory's blobs (ARCHITECTURE section 4, Blobs; W24): the bytes of an
-// image, by their SHA-256, per workspace. A document names one by an
-// Attachment; memory keeps a blob while a document of its workspace names
-// it. Apart from pcx.proto, so a module's package imports only this.
+import "pcx_blocks.proto";
 
-// The images documents name, beside memory's PostCortex service.
+// Memory's blobs (docs/memory.md, Blobs; W24): the bytes of a file, by
+// their SHA-256, per workspace. A document names one by an Attachment;
+// memory keeps a blob while a document of its workspace names it. Apart
+// from pcx.proto, so a module's package imports only this.
+
+// The files documents name, beside memory's PostCortex service.
 service Blobs {
-  // Keep an image (PNG, JPEG, WebP or GIF, at most 10 MB), its bytes in
-  // chunks; answers its SHA-256, size, media type, width and height.
+  // Keep a file (any type, at most 50 MB; owner 2026-12-13), its bytes in
+  // chunks; answers its SHA-256, size, media type, an image's width and
+  // height, and whether it was written now.
   rpc PutBlob(stream PutBlobChunk) returns (BlobInfo);
   // The bytes of a blob, in chunks; the first says what it is.
   rpc GetBlob(BlobRequest) returns (stream BlobChunk);
   // What a blob is.
   rpc StatBlob(BlobRequest) returns (BlobInfo);
+  // Read a file attached to a task or a comment, in parts. An image of at
+  // most 5 MB comes whole, as an image you see; a text in characters
+  // (offset, limit; at most 100000 at once); any other file in bytes, as
+  // base64 (at most 256 KiB at once). Each part says the whole size and
+  // where the next starts.
+  rpc ReadBlob(ReadBlobRequest) returns (BlobPart);
+  // Attach a file you made (a log, a report): its text or its bytes in
+  // base64, and its name; answers the attachment to give task_add,
+  // task_update or comment. At most 50 MB.
+  rpc AttachBlob(AttachBlobRequest) returns (AttachedBlob);
 }
 
-// A blob a document names: an image of a task or a comment. Memory checks
+// A part of a blob to read.
+message ReadBlobRequest {
+  // The workspace; empty: the caller's, when its call has one.
+  string workspace_id = 1;
+  // The blob's SHA-256, in lowercase hex (an attachment's sha256).
+  string sha256 = 2;
+  // Where the part starts: a character of a text, a byte of any other
+  // file; 0: the start.
+  uint64 offset = 3;
+  // The most it holds; 0: 20000 characters of a text, 48 KiB of any other.
+  uint32 limit = 4;
+}
+
+// A part of a blob.
+message BlobPart {
+  // What the blob is.
+  BlobInfo info = 1;
+  // The part, by what the blob is.
+  oneof part {
+    // An image of at most 5 MB, whole: you see it.
+    pcx.blocks.v1.ToolImage image = 2;
+    // A text's characters from offset.
+    string text = 3;
+    // Any other file's bytes from offset.
+    bytes data = 4;
+  }
+  // Where the part starts.
+  uint64 offset = 5;
+  // Where the next part starts; unset: this is the last.
+  optional uint64 next = 6;
+  // The whole length: characters of a text, bytes of any other file.
+  uint64 total = 7;
+}
+
+// A file to attach.
+message AttachBlobRequest {
+  // The workspace; empty: the caller's, when its call has one.
+  string workspace_id = 1;
+  // The file's name, with its extension (report.md, run.log).
+  string name = 2;
+  // Its content: exactly one.
+  oneof content {
+    // A text file's text.
+    string text = 3;
+    // Any file's bytes (base64 in JSON).
+    bytes data = 4;
+  }
+}
+
+// A file attached: the attachment to name in a task or a comment.
+message AttachedBlob {
+  // The attachment.
+  Attachment attachment = 1;
+  // The bytes written now: its size, or 0 when the workspace had it.
+  uint64 stored_bytes = 2;
+}
+
+// A blob a document names: a file of a task or a comment. Memory checks
 // on a document's write that its workspace has the blob.
 message Attachment {
   // The blob's SHA-256, in lowercase hex.
   string sha256 = 1;
   // The file's name, as it was given.
   string name = 2;
-  // Its media type (image/png, image/jpeg, image/webp, image/gif).
+  // Its media type, `type/subtype` (an image: image/png, image/jpeg,
+  // image/webp, image/gif, which the app shows; any other is downloaded).
   string media_type = 3;
   // Its size in bytes.
   uint64 size = 4;
-  // Its width in pixels.
+  // An image's width in pixels; 0 for any other file.
   uint32 width = 5;
-  // Its height in pixels.
+  // An image's height in pixels; 0 for any other file.
   uint32 height = 6;
 }
 
@@ -40,12 +111,16 @@ message BlobInfo {
   string sha256 = 1;
   // Its size in bytes.
   uint64 size = 2;
-  // Its media type, known by its first bytes.
+  // Its media type, known by its first bytes, else by its name's
+  // extension, else application/octet-stream.
   string media_type = 3;
-  // Its width in pixels.
+  // An image's width in pixels; 0 for any other file.
   uint32 width = 4;
-  // Its height in pixels.
+  // An image's height in pixels; 0 for any other file.
   uint32 height = 5;
+  // In a put's answer, the bytes written now: its size, or 0 when the
+  // workspace had it (the cloud's storage counts them); 0 elsewhere.
+  uint64 stored_bytes = 6;
 }
 
 // Put a blob, its bytes in chunks; the first chunk names the workspace.
@@ -54,10 +129,14 @@ message PutBlobChunk {
   string workspace_id = 1;
   // The next bytes.
   bytes data = 2;
-  // What it is, read from the first chunk only: empty, an image known by
-  // its first bytes; `application/x-protobuf`, a module's message (a
-  // workflow step's output, docs/modules/workflow.md).
+  // What it is, read from the first chunk only: empty, a file known by
+  // its first bytes, else by `name`; `application/x-protobuf`, a module's
+  // message (a workflow step's output, docs/modules/workflow.md);
+  // `application/x-tar`, a dynamic module's bundle.
   string media_type = 3;
+  // The file's name, read from the first chunk only: its extension names
+  // its type when its first bytes do not; empty: none.
+  string name = 4;
 }
 
 // One blob of a workspace.

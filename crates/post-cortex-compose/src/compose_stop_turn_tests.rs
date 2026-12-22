@@ -128,7 +128,7 @@ async fn a_person_stops_a_members_running_turn() {
             &host,
             "julius",
             "task_get",
-            json!({ "workspace_id": ws, "task": id }),
+            json!({ "workspace_id": ws, "task": id, "full": true }),
         )
         .await;
         thread["comments"].as_array().is_some_and(|c| {
@@ -154,7 +154,7 @@ async fn a_person_stops_a_members_running_turn() {
         &host,
         "julius",
         "task_get",
-        json!({ "workspace_id": ws, "task": id }),
+        json!({ "workspace_id": ws, "task": id, "full": true }),
     )
     .await;
     assert!(

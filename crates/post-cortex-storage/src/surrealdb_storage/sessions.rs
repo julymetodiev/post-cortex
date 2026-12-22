@@ -22,7 +22,6 @@ use crate::port_error::Result;
 use crate::surrealdb_storage::persist::{SaveMode, persist};
 use async_trait::async_trait;
 use serde::Deserialize;
-use std::collections::HashMap;
 use surrealdb::types::SurrealValue;
 use tracing::debug;
 use uuid::Uuid;
@@ -50,12 +49,7 @@ struct SessionSummaryRow {
     description: Option<String>,
     created_at: String,
     last_updated: String,
-}
-
-#[derive(Deserialize, SurrealValue)]
-struct UpdateCountRow {
-    session_id: String,
-    n: i64,
+    total_updates: i64,
 }
 
 #[async_trait]
@@ -218,7 +212,11 @@ impl SessionStore for SurrealDBStorage {
             .await
     }
 
-    /// Session rows plus per-session update counts, in one query.
+    /// The sessions with how many records each holds: its row's
+    /// `total_updates`, which every save writes. Counting the records
+    /// themselves scans the whole `context_update` table on every listing
+    /// (prod 2026-11-30, TiKV: 0.4-1.9 s for 4550 records, against 46 ms for
+    /// the 86 session rows; the two agreed for every session).
     async fn list_session_summaries(&self) -> PortResult<Vec<SessionSummary>> {
         self.breaker
             .guard(async {
@@ -226,30 +224,21 @@ impl SessionStore for SurrealDBStorage {
                     .db()
                     .query(
                         "SELECT session_id, (name ?? NONE) AS name, \
-                 (description ?? NONE) AS description, created_at, last_updated \
-                 FROM session; \
-                 SELECT session_id, count() AS n FROM context_update GROUP BY session_id;",
+                 (description ?? NONE) AS description, created_at, last_updated, \
+                 total_updates FROM session;",
                     )
                     .await?;
                 let rows: Vec<SessionSummaryRow> = response.take(0)?;
-                let counts: Vec<UpdateCountRow> = response.take(1)?;
-                let counts: HashMap<String, i64> =
-                    counts.into_iter().map(|c| (c.session_id, c.n)).collect();
-
                 rows.into_iter()
                     .map(|row| {
                         let id = parse_uuid("session", &row.session_id, &row.session_id)?;
-                        // A session without update rows has no group: zero updates.
-                        let update_count = match counts.get(&row.session_id) {
-                            Some(&n) => usize::try_from(n).map_err(|_| {
-                                post_cortex_ports::error::corrupt(
-                                    "session",
-                                    id,
-                                    format!("update count {n}"),
-                                )
-                            })?,
-                            None => 0,
-                        };
+                        let update_count = usize::try_from(row.total_updates).map_err(|_| {
+                            post_cortex_ports::error::corrupt(
+                                "session",
+                                id,
+                                format!("update count {}", row.total_updates),
+                            )
+                        })?;
                         Ok(SessionSummary {
                             id,
                             update_count,

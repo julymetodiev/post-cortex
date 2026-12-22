@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use crate::blocking::{self, Abandoned};
 use crate::error::{Error, Result};
+use crate::tokens;
 use async_trait::async_trait;
 use hf_hub::{HFClient, HFError, split_id};
 use ort::environment::Environment;
@@ -25,7 +26,7 @@ use ort::session::Session;
 use ort::session::builder::{AutoDevicePolicy, GraphOptimizationLevel};
 use ort::value::Tensor;
 use parking_lot::Mutex;
-use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer, TruncationParams, TruncationStrategy};
+use tokenizers::{EncodeOptions, PaddingParams, Tokenizer, TruncationParams, TruncationStrategy};
 use tokio::sync::Semaphore;
 use tracing::info;
 
@@ -45,6 +46,9 @@ struct Model {
     /// The sessions not running a score now.
     idle: Mutex<Vec<Session>>,
     tokenizer: Tokenizer,
+    /// Each pair cut to the model's length, document side first, and a batch
+    /// padded to its longest pair.
+    options: EncodeOptions,
     /// Whether the graph takes `token_type_ids` (BERT does, some exports not).
     token_types: bool,
 }
@@ -144,19 +148,13 @@ impl OnnxCrossEncoder {
         max_length: usize,
         runtime: Option<&str>,
     ) -> Result<Self> {
-        let mut tokenizer =
-            Tokenizer::from_file(tokenizer).map_err(|e| Error::Tokenization(e.to_string()))?;
-        tokenizer
-            .with_truncation(Some(TruncationParams {
-                max_length,
-                strategy: TruncationStrategy::OnlySecond,
-                ..Default::default()
-            }))
-            .map_err(|e| Error::Tokenization(e.to_string()))?;
-        tokenizer.with_padding(Some(PaddingParams {
-            strategy: PaddingStrategy::BatchLongest,
-            ..Default::default()
-        }));
+        let tokenizer =
+            tokenizers::from_file(tokenizer).map_err(|e| Error::Tokenization(e.to_string()))?;
+        let options = EncodeOptions::default()
+            .with_truncation(
+                TruncationParams::new(max_length).with_strategy(TruncationStrategy::OnlySecond),
+            )
+            .with_padding(PaddingParams::batch_longest());
 
         let threads = (num_cpus::get_physical() / SESSIONS).max(1);
         let idle = (0..SESSIONS)
@@ -173,6 +171,7 @@ impl OnnxCrossEncoder {
             model: Arc::new(Model {
                 idle: Mutex::new(idle),
                 tokenizer,
+                options,
                 token_types,
             }),
             slots: Arc::new(Semaphore::new(SESSIONS)),
@@ -207,7 +206,8 @@ impl Model {
         let pairs: Vec<(&str, &str)> = documents.iter().map(|d| (query, &**d)).collect();
         let encodings = self
             .tokenizer
-            .encode_batch(pairs, true)
+            .encode(pairs.as_slice(), &self.options)
+            .wait()
             .map_err(|e| Error::Tokenization(e.to_string()))?;
         let rows = encodings.len();
         let cols = encodings.first().map_or(0, |e| e.len());
@@ -216,9 +216,9 @@ impl Model {
         let mut types = Vec::with_capacity(rows * cols);
         let mut mask = Vec::with_capacity(rows * cols);
         for e in &encodings {
-            ids.extend(e.get_ids().iter().map(|&x| i64::from(x)));
-            types.extend(e.get_type_ids().iter().map(|&x| i64::from(x)));
-            mask.extend(e.get_attention_mask().iter().map(|&x| i64::from(x)));
+            ids.extend(e.ids().iter().map(|&id| i64::from(id)));
+            types.extend(tokens::column(e.type_ids(), 0, e.len()));
+            mask.extend(tokens::column(e.attention_mask(), 1, e.len()));
         }
         let shape = [rows, cols];
         let mut inputs = vec![

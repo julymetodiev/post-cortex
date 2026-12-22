@@ -133,6 +133,7 @@ mod tests {
                 tool_use_id: "c".into(),
                 content: "x".into(),
                 is_error: false,
+                images: Vec::new(),
             }],
         );
         let answer = message(1, MessageRole::Assistant, "chief", said("looking"));

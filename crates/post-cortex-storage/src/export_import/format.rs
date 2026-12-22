@@ -29,15 +29,17 @@
 ///          reranker (`remote_rerank`; absent: off)
 /// v1.10.0 - A person's user card (scope `{"person": <user id>}`), which a
 ///          full export carries with the host's
+/// v1.11.0 - A message's tool result may name the images it answered (each
+///          a blob: workspace, SHA-256, media type; never its bytes)
 ///
 /// Binaries that read at most 1.3.0 refuse a 1.4.0 file before writing
 /// anything ("Incompatible export format version"); the new fields are
 /// optional, so a 1.4.0 binary reads every 1.x file (see
 /// [`check_format_version`]).
-pub const EXPORT_FORMAT_VERSION: &str = "1.10.0";
+pub const EXPORT_FORMAT_VERSION: &str = "1.11.0";
 
 /// The newest minor version of format 1 this build reads.
-const READABLE_MINOR: u32 = 10;
+const READABLE_MINOR: u32 = 11;
 
 /// Whether this build reads an archive of format `version`: `1.<minor>.<patch>`
 /// with `minor` at most the current one. The one version gate of import
@@ -58,4 +60,4 @@ pub fn check_format_version(version: &str) -> crate::export_import::codec::Resul
 
 /// Schema URL for validation (GitHub raw URL)
 pub const EXPORT_SCHEMA_URL: &str =
-    "https://raw.githubusercontent.com/JuliusDeGroot/post-cortex/main/schemas/export/v1.10.0.json";
+    "https://raw.githubusercontent.com/JuliusDeGroot/post-cortex/main/schemas/export/v1.11.0.json";

@@ -47,6 +47,10 @@ impl Skills for Library {
         &self,
         request: Request<GetSkillRequest>,
     ) -> Result<Response<SkillRecord>, Status> {
+        let workspace = Scope::of(&request)
+            .ok()
+            .and_then(|s| s.workspace_id)
+            .unwrap_or_default();
         let name = request.into_inner().name;
         Ok(Response::new(SkillRecord {
             id: "s1".to_string(),
@@ -56,7 +60,8 @@ impl Skills for Library {
                 name,
                 tools: vec!["bash".to_string()],
             }),
-            instructions: "Do it.".to_string(),
+            // The workspace the call works in, as the module reads it.
+            instructions: format!("Do it in {workspace}."),
             ..SkillRecord::default()
         }))
     }
@@ -191,6 +196,41 @@ async fn an_rpc_is_a_tool_of_its_descriptors_called_with_json() {
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ModuleErrorKind::Denied);
+}
+
+#[tokio::test]
+async fn a_tool_whose_request_names_no_workspace_takes_it_as_an_argument() {
+    let host = Host::start(vec![Arc::new(served())], &HashMap::new(), &HashMap::new())
+        .await
+        .unwrap();
+    let tools = host.tools();
+    let get = tools.iter().find(|t| t.name == "skill_get").unwrap();
+    assert_eq!(
+        get.input_schema["properties"]["workspace_id"]["type"],
+        "string"
+    );
+
+    let mut within = scope(Duration::from_secs(5));
+    within.workspace_id = None;
+    let worked_in = |answer: ToolOutput| answer.data.unwrap()["instructions"].clone();
+    let named = host
+        .call_for_agent(
+            &within,
+            "skill_get",
+            json!({ "name": "r", "workspace_id": "w9" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(worked_in(named), "Do it in w9.");
+
+    // A key that reaches one workspace works in it unnamed.
+    within.reach = Some(vec!["w5".to_string()]);
+    let unnamed = host
+        .call_for_agent(&within, "skill_get", json!({ "name": "r" }))
+        .await
+        .unwrap();
+    assert_eq!(worked_in(unnamed), "Do it in w5.");
+    host.stop().await;
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use post_cortex_core::services::{ResolveProjectRequest, ResolveProjectResponse};
 use post_cortex_core::workspace::{SessionRole, WorkspaceProject};
+use sha2::{Digest, Sha256};
 use tracing::info;
 use uuid::Uuid;
 
@@ -24,6 +25,16 @@ use crate::memory_system::MemoryRuntime;
 const MAX_PROJECT_KEY_CHARS: usize = 512;
 /// Longest project or workspace name, in characters.
 const MAX_PROJECT_NAME_CHARS: usize = 200;
+/// Longest directory a client names, in characters.
+const MAX_DIR_CHARS: usize = 4096;
+
+/// The key a client's directory is bound by: `dir:` and the first 16 hex of
+/// the SHA-256 of the directory as the client names it (never the path).
+fn dir_key(dir: &str) -> String {
+    let digest = Sha256::digest(dir.as_bytes());
+    let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    format!("dir:{hex}")
+}
 
 /// Why a project resolution failed.
 #[derive(Debug, thiserror::Error)]
@@ -93,12 +104,16 @@ impl Projects {
     /// workspace named `workspace` (created if missing); without
     /// `workspace`, in the one workspace named `name` that no project key is
     /// bound to (one made before the project was first resolved, say by the
-    /// web app's onboarding), else in a new workspace named `name`.
+    /// web app's onboarding), else in a new workspace named `name`. A
+    /// request that names the client's `dir` binds its key (`dir:` and a
+    /// hash of it) to the same workspace and session, taking it from another
+    /// workspace.
     ///
     /// # Errors
     /// `InvalidArgument`: the key must be 1 to 512 printable characters
     /// without whitespace, the trimmed name 1 to 200 characters, the
-    /// trimmed workspace name at most 200. `Storage` otherwise.
+    /// trimmed workspace name at most 200, the dir at most 4096.
+    /// `Storage` otherwise.
     #[tracing::instrument(
         skip(self, req),
         fields(key = %req.key, client = req.client.as_deref().unwrap_or("")),
@@ -108,7 +123,32 @@ impl Projects {
         &self,
         req: ResolveProjectRequest,
     ) -> Result<ResolveProjectResponse, ProjectError> {
-        let (key, name, workspace) = validate(&req)?;
+        let (key, name, workspace, dir) = validate(&req)?;
+        let resolved = self.resolve_key(key, name, workspace).await?;
+        if let Some(dir) = dir {
+            self.bind_dir(dir, resolved.workspace_id, resolved.session_id)
+                .await?;
+        }
+        Ok(resolved)
+    }
+
+    /// The workspace the client's directory `dir` is bound to
+    /// ([`Self::resolve`] with its dir); none before.
+    #[must_use]
+    pub fn workspace_of_dir(&self, dir: &str) -> Option<Uuid> {
+        self.rt
+            .workspace_manager
+            .get_workspace_by_project(&dir_key(dir))
+            .map(|ws| ws.id)
+    }
+
+    /// [`Self::resolve`] of a validated key.
+    async fn resolve_key(
+        &self,
+        key: &str,
+        name: &str,
+        workspace: Option<&str>,
+    ) -> Result<ResolveProjectResponse, ProjectError> {
         let locks = &self.rt.project_locks;
         // Lock order: key, workspace name, workspace id.
         let _key = locks.lock(format!("key:{key}")).await;
@@ -249,14 +289,58 @@ impl Projects {
         self.workspaces
             .add_session(workspace_id, session_id, SessionRole::Primary)
             .await?;
+        self.bind(
+            workspace_id,
+            WorkspaceProject {
+                key: key.to_string(),
+                session_id,
+            },
+        )
+        .await?;
+        Ok(session_id)
+    }
 
+    /// Bind the key of the client's directory `dir` to `workspace_id` and
+    /// its project's `session_id`, unbinding it from another workspace.
+    async fn bind_dir(
+        &self,
+        dir: &str,
+        workspace_id: Uuid,
+        session_id: Uuid,
+    ) -> Result<(), ProjectError> {
+        let key = dir_key(dir);
+        let _key = self.rt.project_locks.lock(format!("key:{key}")).await;
+        if let Some(ws) = self.rt.workspace_manager.get_workspace_by_project(&key) {
+            if ws.id == workspace_id {
+                if ws.project(&key).is_some_and(|p| p.session_id == session_id) {
+                    return Ok(());
+                }
+            } else {
+                // Stored without it; in memory, the binding below takes it.
+                let _left = self.workspaces.lock_workspace(ws.id).await;
+                let mut left = self.workspaces.get(ws.id)?.as_ref().clone();
+                left.remove_project(&key);
+                self.rt
+                    .stores
+                    .workspaces
+                    .save_workspace_projects(ws.id, &left.projects())
+                    .await
+                    .map_err(storage)?;
+            }
+        }
+        self.bind(workspace_id, WorkspaceProject { key, session_id })
+            .await
+    }
+
+    /// Bind `project` to a workspace, stored and in memory.
+    async fn bind(
+        &self,
+        workspace_id: Uuid,
+        project: WorkspaceProject,
+    ) -> Result<(), ProjectError> {
         // Other keys may be bound to this workspace meanwhile: store the list
         // as it stands with ours in it, then bind it in memory.
         let _workspace = self.workspaces.lock_workspace(workspace_id).await;
-        let project = WorkspaceProject {
-            key: key.to_string(),
-            session_id,
-        };
         let mut bound = self.workspaces.get(workspace_id)?.as_ref().clone();
         bound.set_project(project.clone());
         self.rt
@@ -269,13 +353,16 @@ impl Projects {
             .workspace_manager
             .set_workspace_project(&workspace_id, project)
             .map_err(crate::capabilities::workspaces::WorkspaceError::from)?;
-        Ok(session_id)
+        Ok(())
     }
 }
 
-/// The key (1 to 512 printable characters, no whitespace), the trimmed name
-/// and the trimmed workspace name (absent when empty) of `req`.
-fn validate(req: &ResolveProjectRequest) -> Result<(&str, &str, Option<&str>), ProjectError> {
+/// What `req` names, checked.
+type Valid<'a> = (&'a str, &'a str, Option<&'a str>, Option<&'a str>);
+
+/// The key (1 to 512 printable characters, no whitespace), the trimmed name,
+/// the trimmed workspace name and the dir (each absent when empty) of `req`.
+fn validate(req: &ResolveProjectRequest) -> Result<Valid<'_>, ProjectError> {
     let invalid = |msg: String| ProjectError::InvalidArgument(msg);
     let key = req.key.as_str();
     if key.is_empty() || key.chars().count() > MAX_PROJECT_KEY_CHARS {
@@ -307,7 +394,13 @@ fn validate(req: &ResolveProjectRequest) -> Result<(&str, &str, Option<&str>), P
     if let Some(w) = workspace {
         bounded("workspace", w)?;
     }
-    Ok((key, display, workspace))
+    let dir = req.dir.as_deref().filter(|d| !d.is_empty());
+    if dir.is_some_and(|d| d.chars().count() > MAX_DIR_CHARS) {
+        return Err(invalid(format!(
+            "dir must be at most {MAX_DIR_CHARS} characters"
+        )));
+    }
+    Ok((key, display, workspace, dir))
 }
 
 #[cfg(test)]

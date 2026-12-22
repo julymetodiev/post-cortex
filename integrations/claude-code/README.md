@@ -59,6 +59,10 @@ project's post-cortex session and workspace, first hit wins:
    The first session in a project joins the one workspace of the project's name that no
    other project uses yet (as the app's onboarding makes it), else creates a workspace
    named after it, with a session; teammates on the same remote get the same ones.
+   It sends the project's directory (`CLAUDE_PROJECT_DIR`) too, and the plugin's MCP
+   address names it (`/mcp?project=`): a module's tool (`task_get`, `skill_list`, ...)
+   called without `workspace_id` works in the project's workspace, whatever workspaces
+   the key reaches.
 
 Claude Code's own auto memory (`~/.claude/projects/<project>/memory/`) competes with
 post-cortex: turn it off with `/memory` or `"autoMemoryEnabled": false` in

@@ -23,7 +23,7 @@ use chrono::{DateTime, Utc};
 use rocksdb::{DB, WriteBatch};
 
 use post_cortex_core::core::event::{BusEvent, NewBusEvent};
-use post_cortex_ports::storage::{EventCursors, EventLog};
+use post_cortex_ports::storage::{EventCursors, EventLog, Follow};
 
 use crate::port_error::{PortResult, Result};
 use crate::rocksdb_storage::RealRocksDBStorage;
@@ -81,6 +81,29 @@ fn position_of(key: &[u8]) -> Result<u64> {
         })
 }
 
+/// The events named `name` after position `after`, oldest first, at most
+/// `limit`.
+fn events_after(db: &DB, name: &str, after: u64, limit: usize) -> Result<Vec<BusEvent>> {
+    let mut events = Vec::new();
+    for item in scan_prefix(db, name_prefix(name).as_bytes()) {
+        if events.len() == limit {
+            break;
+        }
+        let (key, _) = item?;
+        let position = position_of(&key)?;
+        if position <= after {
+            continue;
+        }
+        let key = event_key(position);
+        // Dropped between the index read and this one.
+        let Some(row) = db.get(key.as_bytes())? else {
+            continue;
+        };
+        events.push(decode(key.as_bytes(), &row)?);
+    }
+    Ok(events)
+}
+
 #[async_trait]
 impl EventLog for RealRocksDBStorage {
     async fn append_event(&self, event: NewBusEvent) -> PortResult<BusEvent> {
@@ -97,41 +120,6 @@ impl EventLog for RealRocksDBStorage {
                     batch.put(NEXT_KEY, (position + 1).to_be_bytes());
                     db.write(batch)?;
                     Ok(stored)
-                })
-                .await
-            })
-            .await
-    }
-
-    async fn events_after(
-        &self,
-        name: &str,
-        after: u64,
-        limit: usize,
-    ) -> PortResult<Vec<BusEvent>> {
-        self.breaker
-            .guard(async {
-                let db = self.db.clone();
-                let name = name.to_string();
-                blocking(move || {
-                    let mut events = Vec::new();
-                    for item in scan_prefix(&db, name_prefix(&name).as_bytes()) {
-                        if events.len() == limit {
-                            break;
-                        }
-                        let (key, _) = item?;
-                        let position = position_of(&key)?;
-                        if position <= after {
-                            continue;
-                        }
-                        let key = event_key(position);
-                        // Dropped between the index read and this one.
-                        let Some(row) = db.get(key.as_bytes())? else {
-                            continue;
-                        };
-                        events.push(decode(key.as_bytes(), &row)?);
-                    }
-                    Ok(events)
                 })
                 .await
             })
@@ -186,26 +174,24 @@ impl EventLog for RealRocksDBStorage {
             })
             .await
     }
-
-    async fn dropped_through(&self, name: &str) -> PortResult<u64> {
-        self.breaker
-            .guard(async {
-                let db = self.db.clone();
-                let key = dropped_key(name);
-                blocking(move || count(&db, &key)).await
-            })
-            .await
-    }
 }
 
 #[async_trait]
 impl EventCursors for RealRocksDBStorage {
-    async fn cursor(&self, follower: &str, name: &str) -> PortResult<u64> {
+    async fn follow(&self, follower: &str, name: &str, limit: usize) -> PortResult<Follow> {
         self.breaker
             .guard(async {
                 let db = self.db.clone();
-                let key = cursor_key(follower, name);
-                blocking(move || count(&db, &key)).await
+                let (cursor, name) = (cursor_key(follower, name), name.to_string());
+                blocking(move || {
+                    let cursor = count(&db, &cursor)?;
+                    Ok(Follow {
+                        cursor,
+                        dropped: count(&db, &dropped_key(&name))?,
+                        events: events_after(&db, &name, cursor, limit)?,
+                    })
+                })
+                .await
             })
             .await
     }

@@ -138,7 +138,7 @@ async fn a_mentioned_member_answers_in_the_thread() {
             &host,
             "julius",
             "task_get",
-            json!({ "workspace_id": ws, "task": task["id"] }),
+            json!({ "workspace_id": ws, "task": task["id"], "full": true }),
         )
         .await;
         if let Some(c) = thread["comments"]
@@ -265,7 +265,7 @@ async fn work_whose_model_refuses_it_blocks_its_task_at_once() {
             &host,
             "julius",
             "task_get",
-            json!({ "workspace_id": ws, "task": task["id"] }),
+            json!({ "workspace_id": ws, "task": task["id"], "full": true }),
         )
         .await;
         // The team labels the task, then says why on it: two writes, so

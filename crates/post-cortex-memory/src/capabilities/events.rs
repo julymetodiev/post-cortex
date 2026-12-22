@@ -74,17 +74,15 @@ impl Events {
                 "a read of events asks for at least one".to_string(),
             ));
         }
-        let cursor = self.cursors.cursor(follower, name).await.map_err(storage)?;
-        let dropped = self.log.dropped_through(name).await.map_err(storage)?;
-        let events = self
-            .log
-            .events_after(name, cursor, limit)
+        let read = self
+            .cursors
+            .follow(follower, name, limit)
             .await
             .map_err(storage)?;
         Ok(Followed {
-            events,
             // A follower that never acknowledged one is new, not behind.
-            fell_behind: cursor > 0 && dropped > cursor,
+            fell_behind: read.cursor > 0 && read.dropped > read.cursor,
+            events: read.events,
         })
     }
 

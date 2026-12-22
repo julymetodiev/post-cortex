@@ -42,7 +42,21 @@ pub trait Module: Send + Sync {
   calls a module makes for it carry that workspace in their scope (`Scope::working_in`), even
   when the caller named it only in its request, so a runner's tools, which take only a call
   that names the workspace the runner serves (`docs/connect.md` section 7), and the host's
-  reach see it.
+  reach see it. *A tool's workspace* (owner 2026-12-03: an MCP call names no workspace, so
+  a module whose request has no field for it could not work in one): every module's tool
+  takes `workspace_id` (`pcx_module_api::rpc_tool`), a field of its request or an argument
+  of its own that leaves the request; its call works in its scope's workspace, else the one
+  it names, else, unnamed, the one workspace its reach holds (a key that reaches one;
+  `Scope::for_tool`). A named one outside the reach is refused as any call is.
+  *A project's workspace* (owner 2026-12-03: a key that reaches many workspaces got
+  "names no workspace" first on every call): an MCP client's address may name its project's
+  directory, `/mcp?project=<dir>` (the Claude Code plugin's `${CLAUDE_PROJECT_DIR}`, which
+  the client percent-encodes; a header cannot carry it, since a client refuses one that is not
+  Latin-1 and then does not connect at all). A call of a module's RPC tool that names no
+  workspace then names the workspace that directory was resolved in (`dir` of
+  `POST /api/projects/resolve`, which the plugin's hooks send; `Projects::workspace_of_dir`),
+  and is held to the reach as a named one. A directory no resolution named, or one that is not
+  UTF-8, names nothing; the memory module's own tools are not changed by it.
 - **Kinds and slots**: `memory`, `context_engine` and `agent` (W18) are exclusive slots; `model_provider`,
   `tool`, `channel`, `scheduler`, `sandbox`, `view` allow many. The host's models
   (`ModuleHost::model`) are the `agent`'s and the `context_engine`'s, and any module's whose

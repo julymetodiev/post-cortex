@@ -61,12 +61,12 @@ fn test_compression_type_from_str() {
 fn format_versions_up_to_the_current_one_are_readable() {
     for readable in [
         "1.0.0", "1.0.1", "1.1.0", "1.2.0", "1.2.7", "1.3.0", "1.4.0", "1.4.9", "1.5.0", "1.6.0",
-        "1.7.0", "1.8.0", "1.9.0", "1.10.0",
+        "1.7.0", "1.8.0", "1.9.0", "1.10.0", "1.11.0",
     ] {
         assert!(check_format_version(readable).is_ok(), "{readable}");
     }
     for refused in [
-        "1.11.0", "2.0.0", "0.9.0", "1.4", "1", "", "1.x.0", "1.4.0.1",
+        "1.12.0", "2.0.0", "0.9.0", "1.4", "1", "", "1.x.0", "1.4.0.1",
     ] {
         assert!(check_format_version(refused).is_err(), "{refused}");
     }

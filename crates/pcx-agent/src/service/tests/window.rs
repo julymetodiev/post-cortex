@@ -34,6 +34,7 @@ async fn a_conversation_near_the_window_is_compacted_before_the_model_is_asked()
         tools: &tools,
         hooks: &hooks,
         transcript: &kept,
+        images: &NoImages,
         context: Some(&engine),
         settings: &settings,
         scope: &scope,
@@ -61,6 +62,7 @@ async fn a_conversation_near_the_window_is_compacted_before_the_model_is_asked()
     let agent = Agent {
         models: &model,
         transcript: &kept,
+        images: &NoImages,
         context: Some(&engine),
         ..agent
     };

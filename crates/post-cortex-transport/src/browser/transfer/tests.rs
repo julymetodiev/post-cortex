@@ -172,17 +172,29 @@ fn a_failed_job_is_its_error_and_a_staged_import_its_preview() {
 
 #[test]
 fn blob_requests_are_strict() {
+    let first = blobs::upload_chunk(Some("workspace_id=w&name=a%20b.pdf")).unwrap();
     assert_eq!(
-        blobs::upload_workspace(Some("workspace_id=w")).unwrap(),
-        "w"
+        (first.workspace_id.as_str(), first.name.as_str()),
+        ("w", "a b.pdf")
     );
-    assert!(blobs::upload_workspace(None).is_err());
-    assert!(blobs::upload_workspace(Some("workspace_id=w&name=x")).is_err());
+    assert_eq!(
+        blobs::upload_chunk(Some("workspace_id=w")).unwrap().name,
+        ""
+    );
+    assert!(blobs::upload_chunk(None).is_err());
+    assert!(blobs::upload_chunk(Some("workspace_id=w&size=x")).is_err());
     let request = blobs::link_request(br#"{"workspace_id": "w", "sha256": "ab"}"#).unwrap();
     assert_eq!(
-        (request.workspace_id.as_str(), request.sha256.as_str()),
-        ("w", "ab")
+        (
+            request.blob.workspace_id.as_str(),
+            request.blob.sha256.as_str(),
+            request.name.as_str()
+        ),
+        ("w", "ab", "")
     );
+    let named =
+        blobs::link_request(br#"{"workspace_id": "w", "sha256": "ab", "name": "r.pdf"}"#).unwrap();
+    assert_eq!(named.name, "r.pdf");
     assert!(blobs::link_request(br#"{"workspace_id": "w"}"#).is_err());
     assert!(blobs::link_request(br#"{"workspace_id": "w", "sha256": "ab", "x": 1}"#).is_err());
 }

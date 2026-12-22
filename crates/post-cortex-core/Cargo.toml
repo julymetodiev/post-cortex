@@ -33,6 +33,9 @@ rpds.workspace = true
 rust-stemmers.workspace = true
 # A blob's media type and size by its first bytes (no IO).
 imagesize.workspace = true
+# Any other file's media type by its signature, else by its name's extension.
+infer.workspace = true
+mime_guess.workspace = true
 
 
 [dev-dependencies]

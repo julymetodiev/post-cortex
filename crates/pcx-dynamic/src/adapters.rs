@@ -94,6 +94,8 @@ impl Blobs for HostPorts {
                 } else {
                     String::new()
                 },
+                // A bundle is declared, not named.
+                name: String::new(),
                 data: data.to_vec(),
                 media_type: if i == 0 {
                     TAR.to_string()
@@ -161,6 +163,7 @@ impl Board for HostPorts {
                 GetTaskRequest {
                     workspace_id: self.workspace.clone(),
                     task: task.to_string(),
+                    ..GetTaskRequest::default()
                 },
             )?)
             .await?

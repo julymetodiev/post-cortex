@@ -11,6 +11,16 @@ async fn resolve(
     name: &str,
     workspace: Option<&str>,
 ) -> Result<ResolveProjectResponse, ProjectError> {
+    resolve_in(memory, key, name, workspace, None).await
+}
+
+async fn resolve_in(
+    memory: &Memory,
+    key: &str,
+    name: &str,
+    workspace: Option<&str>,
+    dir: Option<&str>,
+) -> Result<ResolveProjectResponse, ProjectError> {
     memory
         .projects
         .resolve(ResolveProjectRequest {
@@ -18,8 +28,83 @@ async fn resolve(
             name: name.to_string(),
             workspace: workspace.map(str::to_string),
             client: None,
+            dir: dir.map(str::to_string),
         })
         .await
+}
+
+/// A client's directory is bound to the workspace of the project it
+/// resolved from it, by its hash only; another project resolved from it
+/// takes it, and it survives a restart.
+#[tokio::test]
+async fn a_clients_directory_follows_the_project_it_resolved() {
+    const DIR: &str = "/home/dev/post-cortex";
+    for backend in backends().await {
+        let memory = backend.memory().await;
+        assert_eq!(
+            memory.projects.workspace_of_dir(DIR),
+            None,
+            "{}",
+            backend.name
+        );
+        let first = resolve_in(&memory, KEY, "post-cortex", None, Some(DIR))
+            .await
+            .unwrap();
+        assert_eq!(
+            memory.projects.workspace_of_dir(DIR),
+            Some(first.workspace_id),
+            "{}",
+            backend.name
+        );
+        assert_eq!(memory.projects.workspace_of_dir("/home/dev/other"), None);
+        let ws = memory.workspaces.get(first.workspace_id).unwrap();
+        assert!(
+            ws.projects().iter().all(|p| !p.key.contains(DIR)),
+            "the path itself is never kept"
+        );
+        // Resolved again from it: nothing changes.
+        let again = resolve_in(&memory, KEY, "post-cortex", None, Some(DIR))
+            .await
+            .unwrap();
+        assert_eq!(again.workspace_id, first.workspace_id);
+        assert_eq!(
+            memory
+                .workspaces
+                .get(first.workspace_id)
+                .unwrap()
+                .projects()
+                .len(),
+            2
+        );
+        // Another project from the same directory takes it.
+        let other = resolve_in(&memory, "github.com/a/other", "other", None, Some(DIR))
+            .await
+            .unwrap();
+        assert_ne!(other.workspace_id, first.workspace_id);
+        assert_eq!(
+            memory.projects.workspace_of_dir(DIR),
+            Some(other.workspace_id)
+        );
+        assert_eq!(
+            memory
+                .workspaces
+                .get(first.workspace_id)
+                .unwrap()
+                .projects()
+                .len(),
+            1,
+            "{}: the first workspace lost it",
+            backend.name
+        );
+        drop(memory);
+        let memory = backend.memory().await;
+        assert_eq!(
+            memory.projects.workspace_of_dir(DIR),
+            Some(other.workspace_id),
+            "{}: after a restart",
+            backend.name
+        );
+    }
 }
 
 const KEY: &str = "github.com/julymetodiev/post-cortex";
@@ -326,9 +411,18 @@ fn resolve_project_validation() {
         name: name.to_string(),
         workspace: workspace.map(str::to_string),
         client: None,
+        dir: None,
     };
     let ok = req("github.com/a/b", "  b ", Some("  "));
-    assert_eq!(validate(&ok).unwrap(), ("github.com/a/b", "b", None));
+    assert_eq!(validate(&ok).unwrap(), ("github.com/a/b", "b", None, None));
+    let long = ResolveProjectRequest {
+        dir: Some("d".repeat(4097)),
+        ..req("k", "b", None)
+    };
+    assert!(matches!(
+        validate(&long),
+        Err(ProjectError::InvalidArgument(_))
+    ));
     let ok = req("local:0123456789abcdef", "b", Some(" acme "));
     assert_eq!(validate(&ok).unwrap().2, Some("acme"));
     for bad in [

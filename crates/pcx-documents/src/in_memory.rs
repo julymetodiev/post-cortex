@@ -142,6 +142,7 @@ impl Documents for InMemoryDocuments {
         expected: u64,
         data: prost_types::Any,
         text: &str,
+        author: Option<&str>,
     ) -> Result<PutDocumentResponse, ModuleError> {
         // The data is its kind's message, as memory checks.
         self.decode(Some(&data))?;
@@ -181,7 +182,7 @@ impl Documents for InMemoryDocuments {
                 seconds: self.at,
                 nanos: 0,
             }),
-            author: self.author.clone(),
+            author: author.map(str::to_string).or_else(|| self.author.clone()),
         };
         all.push(document.clone());
         Ok(PutDocumentResponse {
@@ -216,6 +217,7 @@ impl Documents for InMemoryDocuments {
         }
         // Ids are given in order: the newest last.
         found.reverse();
+        let total = found.len() as u64;
         // The cursor is the last id of the page before.
         let start = match cursor {
             Some(after) => found
@@ -230,6 +232,10 @@ impl Documents for InMemoryDocuments {
             Some(_) => documents.last().map(|d| d.id.clone()),
             None => None,
         };
-        Ok(Page { documents, next })
+        Ok(Page {
+            documents,
+            total,
+            next,
+        })
     }
 }

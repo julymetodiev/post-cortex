@@ -53,4 +53,6 @@ pub use scope::{AGENTS_DOMAIN, AgentAuthor, MAX_CALL_DEPTH, Scope, metadata, nar
 pub use serve::{
     DEFAULT_DEADLINE, Process, SOCKET_ENV, ServeError, Start, logs, request_scope, serve,
 };
-pub use tool::{Effect, ToolOutput, ToolSpec, Visibility, agent_may_call, effect_from_wire};
+pub use tool::{
+    BASE64, Effect, ToolImage, ToolOutput, ToolSpec, Visibility, agent_may_call, effect_from_wire,
+};

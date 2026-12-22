@@ -25,7 +25,7 @@ use post_cortex_core::core::document::{
 use post_cortex_ports::error::corrupt;
 use post_cortex_ports::storage::{DocumentStore, DocumentWrite, LatestPage, LatestQuery};
 
-use crate::document_order::{Window, window};
+use crate::document_order::Window;
 use crate::rocksdb_storage::RealRocksDBStorage;
 use crate::rocksdb_storage::core::{blocking, keys_with_prefix};
 use crate::rocksdb_storage::document_index::{
@@ -165,8 +165,7 @@ fn latest(db: &DB, ws: Uuid, kind: Option<&DocumentKind>) -> Result<Vec<Document
 }
 
 fn page(db: &DB, query: &LatestQuery<'_>) -> Result<LatestPage> {
-    let Window { page, total, more } =
-        window(matching(db, query)?, query.after.as_ref(), query.limit)?;
+    let Window { page, total, more } = matching(db, query)?;
     let documents = page
         .into_iter()
         .map(|id| indexed(db, query.workspace_id, id))

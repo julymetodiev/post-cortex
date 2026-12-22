@@ -26,9 +26,16 @@
 //!   them).
 //! - **5**: every workspace forbids the remote reranker (a person allows
 //!   it per workspace).
+//! - **6**: every document's latest version gets its inverted time and its
+//!   keys on its row, from its `document_order` and `document_key` rows (an
+//!   unkeyed one its time only), in one update; then the two page indexes
+//!   are defined over rows that already hold them, built in the background
+//!   (docs/memory.md, document keys and pages).
 //!
 //! [`SurrealDBStorage::open_existing`] never migrates: it changes nothing,
 //! and reads do not depend on edge ids.
+
+use std::collections::{HashMap, HashSet};
 
 use crate::port_error::Result;
 use serde::{Deserialize, Serialize};
@@ -39,15 +46,16 @@ use uuid::Uuid;
 use post_cortex_core::core::context_update::RelationType;
 use post_cortex_core::slug::workspace_slug;
 
-use crate::surrealdb_storage::document_index::{REINDEX, Reindex};
-use crate::surrealdb_storage::documents::DocumentRecord;
+use crate::surrealdb_storage::document_index::{REINDEX, Reindex, pair};
+use crate::surrealdb_storage::documents::{DocumentRecord, row_key};
 use crate::surrealdb_storage::ids;
+use crate::surrealdb_storage::page_indexes::PAGE_INDEXES;
 use crate::surrealdb_storage::records::deserialize_surreal_option;
 use surrealdb::Surreal;
 use surrealdb::engine::any::Any;
 
 /// Data version this build writes.
-pub const DATA_VERSION: i64 = 5;
+pub const DATA_VERSION: i64 = 6;
 
 /// An edge as stored, with its current key.
 #[derive(Deserialize, SurrealValue)]
@@ -118,6 +126,10 @@ pub async fn migrate(db: &Surreal<Any>, name: &str) -> Result<()> {
                 db.query("UPDATE workspace SET remote_rerank = false WHERE remote_rerank IS NONE;")
                     .await?
                     .check()?;
+            }
+            6 => {
+                let placed = place_documents(db).await?;
+                info!("SurrealDBStorage: {placed} documents placed for their pages");
             }
             _ => unreachable!("every version up to DATA_VERSION has a step"),
         }
@@ -207,8 +219,7 @@ async fn slug_workspaces(db: &Surreal<Any>) -> Result<usize> {
         .await?
         .check()?;
     let rows: Vec<Unslugged> = response.take(0)?;
-    let mut taken: std::collections::HashSet<String> =
-        rows.iter().filter_map(|r| r.slug.clone()).collect();
+    let mut taken: HashSet<String> = rows.iter().filter_map(|r| r.slug.clone()).collect();
     let mut unslugged = Vec::new();
     for row in rows.into_iter().filter(|r| r.slug.is_none()) {
         let id = post_cortex_ports::error::parse_uuid(
@@ -237,7 +248,10 @@ async fn slug_workspaces(db: &Surreal<Any>) -> Result<usize> {
 
 /// Step 3: every latest version already stored gets its place in its
 /// kind's order, unkeyed, for memory to key at start. Repeating it unkeys
-/// what it orders again; memory keys it again.
+/// what it orders again; memory keys it again. It reads the whole table in
+/// one statement, which TiKV's client refuses past 4 MiB an answer; left so:
+/// no database below version 3 is kept anywhere (prod 2026-11-30: every
+/// tenant is at version 6).
 async fn order_documents(db: &Surreal<Any>) -> Result<usize> {
     let mut response = db
         .query("SELECT * OMIT id FROM document WHERE latest = true")
@@ -250,6 +264,114 @@ async fn order_documents(db: &Surreal<Any>) -> Result<usize> {
         let query = db.query(format!("BEGIN TRANSACTION; {REINDEX} COMMIT TRANSACTION;"));
         Reindex::of(&document, None)?.bind(query).await?.check()?;
     }
+    Ok(placed)
+}
+
+/// A place in `document_order`.
+#[derive(Deserialize, SurrealValue)]
+struct Ordered {
+    workspace_id: String,
+    doc_id: String,
+    version: i64,
+    inv: i64,
+}
+
+/// A key of `document_key`.
+#[derive(Deserialize, SurrealValue)]
+struct Keyed {
+    workspace_id: String,
+    doc_id: String,
+    key: String,
+}
+
+/// A document of `document_unkeyed`.
+#[derive(Deserialize, SurrealValue)]
+struct Unkeyed {
+    workspace_id: String,
+    doc_id: String,
+}
+
+/// What the row of a latest version carries for its pages.
+#[derive(Serialize, SurrealValue)]
+struct PageFields {
+    inv: i64,
+    keys: Option<Vec<String>>,
+}
+
+/// Step 6's update of one workspace's latest rows (`$fields`: by record key).
+const FILL: &str = "UPDATE document SET inv = $fields[meta::id(id)].inv, \
+         keys = $fields[meta::id(id)].keys \
+     WHERE workspace_id = $workspace_id AND latest = true RETURN NONE;";
+
+/// Step 6: every latest version's row gets the inverted time of its
+/// order and its keys (an unkeyed one none), by its record key, in one
+/// update of each workspace's latest rows, read through the index on
+/// `(workspace_id, latest, kind)`: an update that names no workspace scans
+/// the whole table, old versions too, and one scan answer over 4 MiB is
+/// refused by the TiKV client (prod 2026-11-30: a tenant of 442 rows, 88
+/// latest, 4.3 MB, did not start); then the page indexes, built once over
+/// them in the background (`CONCURRENTLY`), so the step does not wait for
+/// them: prod 2026-11-30, TiKV, 2277 rows: 14 s each beside the database's
+/// leaders, over 60 s (a tenant load's limit) from another node; the update
+/// 1.1 s. Until an index is ready the planner reads another one, and a page
+/// answers the same. A database without documents defines them in place,
+/// ready at once. Repeating it writes the same again, and leaves an index
+/// already defined, built or building, as it is.
+async fn place_documents(db: &Surreal<Any>) -> Result<usize> {
+    let mut response = db
+        .query(
+            "SELECT workspace_id, doc_id, version, inv FROM document_order; \
+             SELECT workspace_id, doc_id, key FROM document_key; \
+             SELECT workspace_id, doc_id FROM document_unkeyed;",
+        )
+        .await?
+        .check()?;
+    let ordered: Vec<Ordered> = response.take(0)?;
+    let keyed: Vec<Keyed> = response.take(1)?;
+    let unkeyed: Vec<Unkeyed> = response.take(2)?;
+    let unkeyed: HashSet<String> = unkeyed
+        .iter()
+        .map(|u| pair(&u.workspace_id, &u.doc_id))
+        .collect();
+    let mut keys: HashMap<String, Vec<String>> = HashMap::new();
+    for k in keyed {
+        keys.entry(pair(&k.workspace_id, &k.doc_id))
+            .or_default()
+            .push(k.key);
+    }
+    let mut fields: HashMap<String, HashMap<String, PageFields>> = HashMap::new();
+    for o in ordered {
+        let place = pair(&o.workspace_id, &o.doc_id);
+        let ws = post_cortex_ports::error::parse_uuid("document order", &place, &o.workspace_id)?;
+        let id = post_cortex_ports::error::parse_uuid("document order", &place, &o.doc_id)?;
+        // A keyed document without key rows was keyed with none.
+        let keys = if unkeyed.contains(&place) {
+            None
+        } else {
+            Some(keys.remove(&place).unwrap_or_default())
+        };
+        fields.entry(o.workspace_id).or_default().insert(
+            row_key(ws, id, u64::try_from(o.version)?),
+            PageFields { inv: o.inv, keys },
+        );
+    }
+    let placed = fields.values().map(HashMap::len).sum();
+    for (workspace_id, fields) in fields {
+        db.query(FILL)
+            .bind(("workspace_id", workspace_id))
+            .bind(("fields", fields))
+            .await?
+            .check()?;
+    }
+    // With no document there is nothing to build: defined in place, the
+    // indexes are ready at once, where a build in the background leaves a
+    // write transaction on the table to fail its commit with a conflict
+    // until it is done (4.0.1, embedded).
+    let build = if placed == 0 { "" } else { "CONCURRENTLY" };
+    let [page, keyed] = &PAGE_INDEXES;
+    db.query(format!("{} {}", page.define(build), keyed.define(build)))
+        .await?
+        .check()?;
     Ok(placed)
 }
 

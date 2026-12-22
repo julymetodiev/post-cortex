@@ -14,6 +14,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use pcx_module_api::bus::EventFeed;
+use pcx_module_api::model::StopReason;
 use pcx_module_api::{ModuleError, Scope};
 use post_cortex_proto::module::WorkflowTemplate;
 use post_cortex_proto::workflow::{Run, RunStatus, StateEntry, Step, Workflow};
@@ -232,6 +233,10 @@ pub struct Answer {
     pub answer: Option<Json>,
     /// The tokens it spent, in and out.
     pub tokens: u64,
+    /// The tokens it wrote, its reasoning's included.
+    pub written: u64,
+    /// Why it stopped.
+    pub stop: StopReason,
 }
 
 /// The host's models.

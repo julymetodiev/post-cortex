@@ -18,26 +18,32 @@ pub trait EventLog: Send + Sync {
     /// two positions.
     async fn append_event(&self, event: NewBusEvent) -> Result<BusEvent>;
 
-    /// The events named `name` after position `after`, oldest first, at
-    /// most `limit`.
-    async fn events_after(&self, name: &str, after: u64, limit: usize) -> Result<Vec<BusEvent>>;
-
     /// The position of the oldest event kept; none when the log is empty.
     async fn oldest_event(&self) -> Result<Option<u64>>;
 
     /// Drop the events emitted before `before`; how many were dropped.
     async fn drop_events_before(&self, before: DateTime<Utc>) -> Result<usize>;
+}
 
-    /// The newest position of an event named `name` ever dropped; 0: none.
-    async fn dropped_through(&self, name: &str) -> Result<u64>;
+/// What a follower reads next of the events of one name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Follow {
+    /// The position the follower acknowledged; 0: none yet.
+    pub cursor: u64,
+    /// The newest position of an event of the name ever dropped; 0: none.
+    pub dropped: u64,
+    /// The events of the name after the cursor, oldest first.
+    pub events: Vec<BusEvent>,
 }
 
 /// The position each follower acknowledged, per event name.
 #[async_trait]
 pub trait EventCursors: Send + Sync {
-    /// The position `follower` acknowledged of the events named `name`; 0:
-    /// none yet.
-    async fn cursor(&self, follower: &str, name: &str) -> Result<u64>;
+    /// What `follower` reads next of the events named `name`, at most
+    /// `limit` of them, as one read of the store (prod 2026-11-30: its
+    /// cursor, the dropped position and the events were three round trips
+    /// at each wake of each follower).
+    async fn follow(&self, follower: &str, name: &str, limit: usize) -> Result<Follow>;
 
     /// Move `follower`'s cursor of `name` to `position`; a position at or
     /// before the kept one leaves it.

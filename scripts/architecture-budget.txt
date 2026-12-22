@@ -25,4 +25,4 @@ approval_asks 0
 python_version_copies 0
 stale_protos 0
 release_version 0
-dup_literals 159
+dup_literals 156

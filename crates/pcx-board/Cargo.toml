@@ -25,6 +25,8 @@ tonic.workspace = true
 # The team's documents, read to check who may decide or close.
 pcx-team.workspace = true
 async-trait.workspace = true
+# A listing's tasks of one key prefix read their discussion at once.
+futures.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -35,6 +37,8 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 pcx-host.workspace = true
+# The test clock of memory held in memory (InMemoryDocuments::written_at).
+chrono.workspace = true
 tempfile.workspace = true
 
 [lints]

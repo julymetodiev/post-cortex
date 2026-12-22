@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use post_cortex_proto::board::{AddTaskRequest, Board, Stage, TaskRecord, Thread};
+use post_cortex_proto::board::{AddTaskRequest, Board, Stage, Thread};
 use post_cortex_proto::webhooks::{AlertmanagerWebhook, Source, SourceKind, WebhooksConfig};
 
 /// The module's id.
@@ -23,7 +23,8 @@ pub const NO_ACTION: &str = "no-action";
 /// The label of every task an alert adds.
 const ALERT: &str = "alert";
 
-/// Hex digits of the group key's hash kept in a task's key.
+/// Hex digits of a hash kept in a key: the group key's in a task's, the
+/// alerts' in a comment's.
 const KEY_DIGITS: usize = 32;
 
 /// A request or a configuration the module refuses.
@@ -208,12 +209,38 @@ pub fn episode_key(prefix: &str, before: usize) -> String {
     format!("{prefix}{}", before + 1)
 }
 
-/// Whether `task` is one of the incidents whose keys start with `prefix`.
+/// The key of the comment group `hook`'s change to `status` leaves on its
+/// open task: the status and a hash of the alerts in it (each its
+/// fingerprint and start), so the same notification sent again (a retry, a
+/// repeat) leaves no second comment, while an alert that fires or resolves
+/// anew leaves one.
 #[must_use]
-pub fn of_group(task: &TaskRecord, prefix: &str) -> bool {
-    task.task
-        .as_ref()
-        .is_some_and(|t| t.key.starts_with(prefix))
+pub fn change_key(status: Status, hook: &AlertmanagerWebhook) -> String {
+    let mut alerts: Vec<String> = hook
+        .alerts
+        .iter()
+        .filter(|a| status == Status::Resolved || a.status == "firing")
+        .map(|a| {
+            let started = a.starts_at.as_ref().map_or(0, |t| t.seconds);
+            format!("{}@{started}", a.fingerprint)
+        })
+        .collect();
+    alerts.sort_unstable();
+    let hex = pcx_module_api::digest::sha256(alerts.join("\n").as_bytes());
+    let name = match status {
+        Status::Firing => "firing",
+        Status::Resolved => "resolved",
+    };
+    format!("{name}:{}", &hex[..KEY_DIGITS])
+}
+
+/// Whether `thread` has a comment of `key` already.
+#[must_use]
+pub fn said(thread: &Thread, key: &str) -> bool {
+    thread
+        .comments
+        .iter()
+        .any(|c| c.comment.as_ref().is_some_and(|c| c.key == key))
 }
 
 /// What was found and done on a task, from its `thread`: its decisions,

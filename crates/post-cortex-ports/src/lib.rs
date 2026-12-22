@@ -36,7 +36,7 @@ pub mod vectors;
 pub mod conformance;
 
 pub use archive::{ArchiveCodec, ArchiveWriter};
-pub use blobs::{Blob, BlobStore};
+pub use blobs::{Blob, BlobStore, Stored};
 pub use engine::EmbeddingEngine;
 pub use error::PortError;
 pub use index::{

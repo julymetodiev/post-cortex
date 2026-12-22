@@ -29,10 +29,23 @@ async fn the_approvals_list_what_waits_and_a_note_is_recorded() {
         Some("agent is in no team of the workspace: a person approves")
     );
     agent
-        .comment(id, "after the backup?", None, Vec::new())
+        .comment(
+            id,
+            Said {
+                text: "after the backup?",
+                key: None,
+                answers: None,
+                corrects: Vec::new(),
+                attachments: Vec::new(),
+            },
+        )
         .await
         .unwrap();
-    let listed = agent.tasks(&on.document.id, None).await.unwrap().tasks;
+    let listed = agent
+        .tasks(&on.document.id, None, None)
+        .await
+        .unwrap()
+        .tasks;
     assert_eq!(
         (listed[0].comments, listed[0].held_by.as_deref()),
         (1, Some("drop it"))
@@ -180,7 +193,11 @@ async fn a_withdrawn_decision_holds_nothing_and_is_not_listed() {
         .unwrap();
     assert_eq!(withdrawn.data.withdrawn.as_deref(), Some("its run ended"));
     assert!(person.decisions(None).await.unwrap().is_empty());
-    let listed = agent.tasks(&on.document.id, None).await.unwrap().tasks;
+    let listed = agent
+        .tasks(&on.document.id, None, None)
+        .await
+        .unwrap()
+        .tasks;
     assert_eq!(listed[0].held_by, None, "it holds its task no more");
     let approve = person
         .approve(
@@ -248,7 +265,11 @@ async fn a_declined_decision_holds_nothing_is_not_listed_and_is_said_on_the_bus(
     assert_eq!(declined.data.declined_by.as_deref(), Some("julius"));
     assert_eq!(declined.data.decline_note.as_deref(), Some("it is busy"));
     assert!(person.decisions(None).await.unwrap().is_empty());
-    let listed = agent.tasks(&on.document.id, None).await.unwrap().tasks;
+    let listed = agent
+        .tasks(&on.document.id, None, None)
+        .await
+        .unwrap()
+        .tasks;
     assert_eq!(listed[0].held_by, None, "it holds its task no more");
     assert!(
         memory
@@ -361,9 +382,13 @@ async fn a_risky_decision_holds_its_task_until_a_person_approves_it() {
     agent
         .comment(
             &task.document.id,
-            "is anything still reading it?",
-            None,
-            Vec::new(),
+            Said {
+                text: "is anything still reading it?",
+                key: None,
+                answers: None,
+                corrects: Vec::new(),
+                attachments: Vec::new(),
+            },
         )
         .await
         .unwrap();
@@ -387,7 +412,7 @@ async fn a_risky_decision_holds_its_task_until_a_person_approves_it() {
         .await
         .unwrap();
     assert_eq!(approved.data.approved_by.as_deref(), Some("julius"));
-    let thread = person.thread(&task.document.id).await.unwrap();
+    let thread = person.thread(&task.document.id, &Whole::All).await.unwrap();
     assert_eq!(thread.comments.len(), 1);
     assert_eq!(
         thread.decisions[0].data.approved_by.as_deref(),

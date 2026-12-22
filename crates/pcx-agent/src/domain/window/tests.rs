@@ -30,6 +30,7 @@ fn task(n: usize, size: usize) -> Vec<Turn> {
                 tool_use_id: format!("t{n}"),
                 content: "y".repeat(size),
                 is_error: false,
+                images: Vec::new(),
             }],
         ),
         turn(&format!("a{n}"), Role::Assistant, said("done")),

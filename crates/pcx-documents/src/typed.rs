@@ -204,6 +204,22 @@ impl<'a> Typed<'a> {
         })
     }
 
+    /// How many documents have `fields` equal to `example`'s, as memory
+    /// counts them, without reading them.
+    ///
+    /// # Errors
+    /// As [`Typed::find`].
+    pub async fn count<T: Message + Name>(
+        &self,
+        matching: (&T, &[&str]),
+    ) -> Result<u64, ModuleError> {
+        let page = self
+            .docs
+            .page(&self.kind, self.filter(Some(matching))?, 1, None)
+            .await?;
+        Ok(page.total)
+    }
+
     /// The filter of `matching`.
     fn filter<T: Message + Name>(
         &self,
@@ -230,7 +246,7 @@ impl<'a> Typed<'a> {
     ) -> Result<Item<T>, ModuleError> {
         let put = self
             .docs
-            .put(&self.kind, None, 0, self.any(value)?, text)
+            .put(&self.kind, None, 0, self.any(value)?, text, None)
             .await?;
         match (put.written, put.document) {
             (true, Some(document)) => self.item(document),
@@ -256,6 +272,22 @@ impl<'a> Typed<'a> {
         value: &T,
         text: &str,
     ) -> Result<Item<T>, ModuleError> {
+        self.change_as(id, version, value, text, None).await
+    }
+
+    /// [`Typed::change`] written as `author` (none: the caller): a module's
+    /// own fill of a document someone wrote keeps who wrote it.
+    ///
+    /// # Errors
+    /// As [`Typed::change`].
+    pub async fn change_as<T: Message + Name + Default>(
+        &self,
+        id: &str,
+        version: u64,
+        value: &T,
+        text: &str,
+        author: Option<&str>,
+    ) -> Result<Item<T>, ModuleError> {
         if version == 0 {
             return Err(ModuleError::new(
                 ModuleErrorKind::InvalidArgument,
@@ -267,7 +299,14 @@ impl<'a> Typed<'a> {
         }
         let put = self
             .docs
-            .put(&self.kind, Some(id), version, self.any(value)?, text)
+            .put(
+                &self.kind,
+                Some(id),
+                version,
+                self.any(value)?,
+                text,
+                author,
+            )
             .await?;
         match (put.written, put.document) {
             (true, Some(document)) => self.item(document),

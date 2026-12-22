@@ -59,7 +59,7 @@ async fn an_archive_of_another_model_is_refused_and_writes_nothing() {
     )
     .await
     .unwrap();
-    assert_eq!(archive.format_version, "1.10.0");
+    assert_eq!(archive.format_version, "1.11.0");
     assert_eq!(
         archive.metadata.embedding_model,
         Some(model("PotionCode", 256))

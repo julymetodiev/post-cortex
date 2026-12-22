@@ -51,7 +51,7 @@ pub fn browser(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Classified, ClassifyError> {
-    use crate::browser::transfer::blobs::{link_request, upload_workspace};
+    use crate::browser::transfer::blobs::{link_request, upload_chunk};
     use crate::browser::transfer::{export_request, import_settings, stage_query};
     use post_cortex_proto::pb;
 
@@ -91,17 +91,12 @@ pub fn browser(
             grpc("/pcx.v1.PostCortex/ReadExport", &request.encode_to_vec())
         }
         ("POST", ["v1", "blobs"]) => {
-            let first = pb::PutBlobChunk {
-                workspace_id: upload_workspace(query).map_err(malformed)?,
-                data: Vec::new(),
-                // An upload over HTTP is an image.
-                media_type: String::new(),
-            };
+            let first = upload_chunk(query).map_err(malformed)?;
             grpc("/pcx.v1.Blobs/PutBlob", &first.encode_to_vec())
         }
         ("POST", ["v1", "blobs", "link"]) => {
             let request = link_request(body).map_err(malformed)?;
-            grpc("/pcx.v1.Blobs/GetBlob", &request.encode_to_vec())
+            grpc("/pcx.v1.Blobs/GetBlob", &request.blob.encode_to_vec())
         }
         _ => Err(ClassifyError::UnknownRoute(format!("{method} {path}"))),
     }
@@ -142,5 +137,7 @@ fn mcp_data(result: &Value, field: &str) -> Result<Value, ClassifyError> {
     serde_json::from_str(data).map_err(|e| ClassifyError::Malformed(e.to_string()))
 }
 
+#[cfg(test)]
+mod answer_tests;
 #[cfg(test)]
 mod tests;

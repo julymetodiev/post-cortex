@@ -135,6 +135,7 @@ pub async fn approve(host: &Host, workspace: &str, asked: &Value) {
     let mut read = tonic::Request::new(GetTaskRequest {
         workspace_id: workspace.to_string(),
         task,
+        ..GetTaskRequest::default()
     });
     scope("ana").to_metadata(read.metadata_mut()).unwrap();
     let thread = boards.get_task(read).await.unwrap().into_inner();

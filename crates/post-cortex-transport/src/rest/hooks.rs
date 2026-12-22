@@ -34,6 +34,8 @@ pub struct ResolveProjectBody {
     client: Option<String>,
     #[serde(default)]
     workspace: Option<String>,
+    #[serde(default)]
+    dir: Option<String>,
 }
 
 /// Body of `POST /api/messages`: captured turns from a client hook.
@@ -158,6 +160,7 @@ pub async fn api_resolve_project(
         name: body.name,
         workspace: body.workspace,
         client: body.client.or_else(|| crate::mcp::header_author(&headers)),
+        dir: body.dir,
     };
     state
         .memory

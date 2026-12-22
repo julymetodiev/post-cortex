@@ -273,14 +273,20 @@ runner.
   filesystem roots) and the paths no module of the daemon reaches (`deny`, below). `Hello`
   offers `runner` with the manifests of those modules (`pcx.module.v1.Manifest`), which the
   control plane keeps with the daemon (no secret is in a manifest).
-- **One runner per organisation** (owner, 2026-10-28): the host routes a gRPC path to the one
-  module that serves it, so a second runner lending the same module would collide; a second
-  waits for a call that names its runner.
+- **One runner per workspace** (owner 2026-12-13; it was one per organisation, 2026-10-28): an
+  organisation has as many runners as its plan's connected daemons allow (C15 of
+  post-cortex-cloud), each serving another of its workspaces. A call is routed by its
+  workspace, which every call to a runner carries already, so two runners lending the same
+  module never collide. A pool of runners in one workspace is not offered: a task's worktree
+  lives on one runner's disk.
 - **Given to a team's workspace** (owner, 2026-10-28; approved in the app, owner or admin,
   audited, as the space's workspaces are): the approval of a daemon that offers a runner names
-  the organisation's workspace it serves (its team's: a team lives in a workspace). Changed or taken back later
-  in the same place; never by an agent, which cannot raise its own reach (`docs/modules/
-  team.md`). A board's repository (`team.md`, a worktree per task) is a path on the runner.
+  the organisation's workspace it serves (its team's: a team lives in a workspace), one no live
+  runner of the organisation serves (else the approval is refused, `AlreadyExists`, naming the
+  runner that serves it; the app offers only the free ones). Changed or taken back later
+  in the same place, by the same rule; never by an agent, which cannot raise its own reach (`docs/modules/
+  team.md`). A board's repository (`team.md`, a worktree per task) is a path on the runner of
+  the board's workspace.
 - **Paired as a runner**: `pcx connect --runner` says the daemon offers one
   (`StartPairingRequest.offers`), so the approver chooses its workspace when approving.
 - **Pushing a task's branch** (owner 2026-11-01): `tools-git`'s `git_push` (`Push`, effect
@@ -299,21 +305,30 @@ runner.
 - **Its directories** (P3, owner 2026-10-28): `Hello.roots` names the directories the lent
   modules' grants reach (each a path and whether a module may write under it: the union of
   their roots), which the control plane keeps with the daemon and Connections shows. A board's
-  repository in the runner's workspace is chosen among the writable ones in the app (`UpdateBoard`,
+  repository is chosen among the writable ones of its workspace's runner in the app (`UpdateBoard`,
   `docs/modules/board.md`; a path under one of them); the grants themselves are given only on
   the machine (`GrantModule`, `docs/host.md`).
-- **In the tenant's host**: for each module a runner given to the organisation lends, the
-  tenant's host has a module of that id (`tools-git`) whose manifest is the runner's and whose
-  services are a channel over the runner's tunnel (`pcx_host::RemoteModule`: its manifest keeps
-  what names its services and asks the host for no grant, its capabilities being the runner's;
-  the channel is the gateway's, the tenant's host running in the cloud process that holds the
-  tunnels). The host
+- **In the tenant's host**: for each module id the organisation's runners lend, the tenant's
+  host has one module of that id (`tools-git`), however many runners lend it, whose services
+  are a channel over the runners' tunnels (`pcx_host::RemoteModule`: its manifest keeps what
+  names its services and asks the host for no grant, its capabilities being the runners'; the
+  channel is the gateway's, the tenant's host running in the cloud process that holds the
+  tunnels). *Its manifest is the newest of the runners'* (owner 2026-12-13): the manifest of the
+  runner whose module has the highest version, so runners updated at different times do not
+  hold each other back (a union of their RPCs is not sound: two versions carry different
+  contents of the same proto file, which one descriptor pool cannot hold); an RPC only an
+  older version has is not offered. *Its channel
+  routes each call by its workspace* (`x-pcx-workspace`) to the runner that serves that
+  workspace: none serves it, the call is refused (`Denied`, as before); that runner does not
+  lend the module or the RPC (an older version), it is refused (`FailedPrecondition`, naming
+  the runner and what it lends). The host
   routes and governs it as any module (uses, `TurnGrant`, deadline, breaker, log; W22a: a
   team's turns reach it when the team's catalog entry uses it), so an agent calls a runner's
   tool as a local one. Its calls carry the turn's scope (author, workspace, reach) as
-  metadata; one whose workspace is not the one the runner serves is refused there (`Denied`).
-  It is there while the runner is given, whether connected or not: offline, each call fails
-  at once with `Unavailable` (`runner offline`); the gateway queues nothing.
+  metadata. It is there while one of the runners that lend it is given, whether connected or
+  not: the runner of a call's workspace offline, the call fails at once (`Offline`); the
+  gateway queues nothing. A runner given, taken back, revoked or lending other modules
+  restarts the tenant's host with the new set (`ModulesChanged`), as one runner did.
 - **On the daemon**: the gateway marks a runner's exchange (`x-pcx-use: runner`, set by the
   gateway only); the daemon serves it from a router of the lent modules' services only (by
   gRPC path, `Manifest.rpcs`), as a client's call of its host, under each module's own

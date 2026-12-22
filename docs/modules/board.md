@@ -5,8 +5,8 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
 - **`board`** (W16): boards, tickets, their discussion and decisions.
   - Documents: `board/board` (name, columns), `board/task` (title, text, board, column,
     assignee, labels, priority, links to git: branch, commits, pull request; W24: its plan,
-    the tasks it waits on, its rank in its column, its images), `board/comment` (its task, the
-    comment it answers, the text; W24: its images), `board/decision` (its task, what was decided
+    the tasks it waits on, its rank in its column, its files), `board/comment` (its task, the
+    comment it answers, the text; W24: its files), `board/decision` (its task, what was decided
     and why, who decided, the risk: `none`, `code`, `money` or `data`, and who approved it).
     A comment and a decision also name their task's board (`board`, owner 2026-11-21,
     cf1763e8), so a board's listing reads its own board's, not the workspace's: one written
@@ -16,7 +16,9 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
     also writes a `decision_made` record to memory, so it joins the graph and the knowledge an
     agent recalls.
   - Tools: `board_create`, `board_list`, `task_add`, `task_update`, `task_move`, `task_list`,
-    `comment`, `decide`, and `approve_decision` (visibility `app` only: a person approves).
+    `task_get`, `task_check`, `comment`, `comment_update`, `comment_delete`, `decide`, and
+    `approve_decision`
+    (visibility `app` only: a person approves).
     A decision whose risk is not `none` holds its task until it is approved: at once when the
     team's autonomy policy allows it (`approved_by` names the policy and its version), else by a
     person; without a team, by a person.
@@ -91,19 +93,29 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
       goes before (none: the end) and, for a drop in another plan's lane, the new parent
       (empty: no plan). A task written before W24 has no rank and sorts after the ranked ones;
       a place next to it is after the ranked ones. A task is added at the end of its column.
-    - *Images*: a task and a comment carry `attachments` (`pcx.v1.Attachment`, in
-      `pcx_blob.proto`, which a module's package imports: a blob's SHA-256, its file name,
-      media type, size, width and height). The bytes are blobs of memory (section 4, Blobs),
-      never in a document, so a new version of a task does not copy its images.
-      Only images (PNG, JPEG, WebP, GIF, known by their first bytes, not their name), at most
-      10 MB each; an attachment that names a blob the workspace does not have is refused.
+    - *Attachments* (owner 2026-12-13: any file; it was images only): a task and a comment
+      carry `attachments` (`pcx.v1.Attachment`, in `pcx_blob.proto`, which a module's package
+      imports: a blob's SHA-256, its file name, media type, size, and an image's width and
+      height). The bytes are blobs of memory (`docs/memory.md`, Blobs), never in a document,
+      so a new version of a task does not copy its files. Any type, at most 50 MB each; an
+      attachment that names a blob the workspace does not have is refused. In the cloud they
+      count against the plan's storage (post-cortex-cloud C27). An MCP client attaches a file
+      with memory's `attachment_put` and reads one with `attachment_read`; an agent's model
+      with `memory_attachment_put` and `memory_attachment_read` (`pcx.v1.Blobs`
+      `AttachBlob`, `ReadBlob`), seeing an attached image as an image
+      (`docs/modules/agent.md`).
     - *Tools*: `task_add` and `task_update` take `parent`, `depends_on` and `attachments`;
       `comment` takes `attachments`; every answer of a task (`TaskRecord`) carries what waits
       on it, whether it is ready and, for a plan, its progress, and how many comments it has
       and the pending decision that holds it (`comments`, `held_by`), worked out from the
-      board's documents (its tasks, and the comments and decisions that name the board), not
-      stored; `task_list` answers a board's tasks in its columns'
-      order, each column by rank.
+      board's documents (its tasks, and the decisions that name the board), not stored; its
+      comments are counted by memory (a page's `total` of its task's comments), never read
+      for a count (owner 2026-12-21: a listing read every comment of its board), and a
+      task's thread counts only its related tasks'; `task_list` answers a board's tasks in its columns'
+      order, each column by rank. `ListTasksRequest.key_prefix` (owner 2026-12-21, ops-ml:
+      every alert read the whole board's 12 761 comments) answers only the tasks whose key
+      starts with it, each with its own comments and decisions read, not the board's: a
+      sender's few tasks of one thing (an alert group's incidents).
     - *Approvals* (the canvas's `Approvals`): `decision_list` (`ListDecisions`, visibility
       `app`) answers the workspace's decisions of every board, waiting for a person or
       approved (by a person or the policy), newest first, each with its task and why the
@@ -144,7 +156,7 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
     - *The view*: the board's plans with their progress (a filter), a filter by assignee,
       and its tasks in lanes by column, one lane or one per plan. A card shows its plan (by
       the plan's color and name), id, title, labels, the decision that holds it, priority,
-      what it waits on, how many wait on it, its pull request or branch, its images (the
+      what it waits on, how many wait on it, its pull request or branch, its files (the
       first as its cover) and comments, and its assignee; pointing at a card marks what it
       waits on and what waits on it. *Who works now* (owner 2026-10-30): a card whose task a
       member's turn works on now says so (`<member> working`, its dot blinking slowly) with what the turn does now in
@@ -156,8 +168,9 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
       or ends (a turn moves, comments and labels its task). Without the team module, nothing
       shows. A card is dragged to a column, a place in it, and in
       the lanes by plan another plan (`task_move`; a held task stays and says why). A
-      task's detail: its text, images (drop, paste or choose), dependencies both ways, its
-      plan with the plan's tasks, its discussion (comments with images, decisions), its
+      task's detail: its text, attachments (drop, paste or choose any file; an image shown,
+      any other a row of its name, type and size that downloads it), dependencies both ways, its
+      plan with the plan's tasks, its discussion (comments with attachments, decisions), its
       details, git and activity. The view's lanes gain drag and drop, a card component and
       grouping in `pcx.view.v1`, for every module's lanes (owner 2026-10-26): `Lanes.card`
       (`Card`: the row's id, labels, priority, alert (what holds it), cover (an array of
@@ -167,9 +180,10 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
       progress and its color by its order; a group is a filter), `filter_field` (a person
       filter) and `move` (an action on a drop, with `{{drop.lane}}`, `{{drop.before}}` and
       `{{drop.group}}`; a refusal is shown and the card stays). A new component `Images`
-      (`source`, `attach`): the app puts a dropped, pasted or chosen image through
-      `POST /v1/blobs`, then runs `attach` with `{{images}}` (the images it had and the new
-      ones), and shows each through a blob link.
+      (`source`, `attach`): the app puts a dropped, pasted or chosen file through
+      `POST /v1/blobs`, then runs `attach` with `{{images}}` (the attachments it had and the new
+      ones), and shows each through a blob link: an image inline, any other as a download
+      (the component keeps its name: a view's wire, renamed, would break the views written).
   - *Stages and canceling* (W26; owner 2026-10-27): where a task is in the work and how it
     ended are apart, as in Linear, Jira and GitHub. Each column has a stage
     (`pcx.board.v1.Stage`): `open` (work to do or under way), `done` (finished) or
@@ -191,3 +205,71 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8.
       tasks; a drop on it cancels); the task's page has an action to cancel it (the board's
       first `canceled` column, with the reason as the note) and, for a canceled task, to
       reopen it (the first `open` column). The new board's dialog sets each column's stage.
+  - *A long task* (owner 2026-12-03, a37d068e: a task with 21 comments was 85 000 characters,
+    over what an agent's tool answer holds, and one state changed meant sending its 16 KB text):
+    - *Comment heads*: `GetTask` answers each comment as its head (`CommentRecord` without
+      its text: its id, author, time, `Comment.title`, the comment it answers, its files,
+      `size`, the characters of its text, and `whole` false). `GetTaskRequest.comments`
+      names comments of the task (ids or short ids, as tasks are named) answered whole, and
+      `GetTaskRequest.full` answers every comment whole; a whole one has its text and `whole`
+      true. A name that is no comment of the task is refused (`NotFound`). Who reads a
+      thread's comments as text asks `full`: the app's task page, the team's member turn
+      (`team.md`) and webhooks' findings.
+    - *Editing part of the text*: `UpdateTaskRequest.edits`, a list of `{old_text,
+      new_text}` applied in order, each to the text the one before left: each `old_text`
+      occurs exactly once in it (refused otherwise, `InvalidArgument` naming the edit and how
+      often it occurs); an empty `new_text` deletes it. One that does not apply changes
+      nothing; `edits` with `text` is refused. From the version read, as every change.
+    - *A correction*: `AddCommentRequest.corrects` names comments of the same task (ids or
+      short ids) that this comment corrects; a name that is no comment of the task is
+      refused (`NotFound`).
+      Kept as `Comment.corrects`; nothing is changed or deleted. Every answer of a comment
+      carries `corrected_by`, the comments of its task that correct it, worked out from the
+      task's comments, not stored. Board only: a memory record's `supersedes` is apart.
+    - *Editing one's own comment* (owner 2026-12-03: a mistake of one's own is fixed in
+      place): `comment_update` (`UpdateComment`, visibility both) gives a comment a new text
+      from the version read (`Conflict` otherwise); only its author does (the call's author
+      is the comment's, `Denied` otherwise), and a text that says nothing is refused. Its
+      title is its new first line; its earlier versions stay in memory's history. Every
+      `CommentRecord` carries its `version`; one above 1 was edited, and the app says so.
+    - *Deleting one's own comment* (owner 2026-12-21: 12 630 comments a sender repeated were
+      not needed): `comment_delete` (`DeleteComment`, visibility both) deletes a comment with
+      its history, from the version read (`Conflict` otherwise); only its author does
+      (`Denied` otherwise), as an edit. Its task's counts follow (`comments`,
+      `comments_since_text`, never below 0).
+    - *A comment's key* (owner 2026-12-21): `AddCommentRequest.key` (optional, at most 200
+      characters, trimmed) is kept as `Comment.key`, unique on its task: adding a comment with
+      a key a comment of the task has already answers that comment unchanged
+      (`CommentRecord.existing` true), so a sender that says the same thing again (a retry
+      of a call that failed after the comment was written) leaves one comment.
+    - *A fill keeps the author* (owner 2026-12-21: the fill of `board` wrote the board as the
+      author of every comment it filled, so its author could neither edit nor delete it): a
+      document the module fills at start (`board`, `text_version`) is written as the author
+      of its latest version (`PutDocumentRequest.author`), and at start every task, comment
+      and decision whose latest version a fill wrote as the board is written again as the
+      author of its version before, its data and text unchanged.
+    - *An old text*: `Task.text_comments` is how many comments the task had when its text
+      was last set (by `task_add`, `text` or `edits`), and `Task.text_version` the task's
+      version that set it (0: not known yet). Every `TaskRecord` carries
+      `comments_since_text`, its comments now less `text_comments`, always and without a
+      threshold (unset while `text_version` is 0). `GetTask` also answers `text_set_at`,
+      when that version was written. A task written before them is given both once, when the
+      module starts (as `fill_boards`; one changed meanwhile is filled at the next start):
+      its earliest version with its text now, and its comments written before that version.
+      The app's card and task page say "text older than N comments" when N is 1 or more.
+    - *A write answers short* (owner 2026-12-03: three writes of a 25 KB task answered its
+      text three times): `task_add`, `task_update`, `task_move` and `task_check` answer the
+      task without its text (`TaskRecord.text` empty, `text_size` its characters; `task_get`
+      and `task_list` read it), and `task_update` with `edits` answers how many it applied
+      (`edits_applied`: all of them, as one that does not apply changes nothing).
+    - *A checklist*: `Task.checks`, the lines left on a task (`Check`: an id unique in the
+      task, its text, whether it is done, and who checked it in which version of the task:
+      `checked_by`, `checked_in`, both unset while it is not done). `task_check` (`CheckTask`, visibility both, from the
+      version read) adds lines (`add`, texts), checks lines as done (`done`) or not done
+      again (`undone`) and removes them (`remove`) by id, in that order, in one new version;
+      an id the task does not have, an empty text, or a line both done and undone is refused
+      (`InvalidArgument`). `task_add` takes `checks` (texts) too. Every `TaskRecord`
+      carries `checklist` (`Progress`: done of all; unset: no lines); the app's card shows it
+      as `done/total`, and the task page lists the lines with a box to check each, a field to
+      add one and an action to remove one. Checking lines neither moves nor closes a task,
+      and a held task's lines are checked (as its text is edited).

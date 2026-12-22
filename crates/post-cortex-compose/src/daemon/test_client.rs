@@ -23,6 +23,8 @@ const HOST: &str = "localhost:3737";
 /// A minimal MCP client over one router: initialize, then tool calls.
 pub(crate) struct Client {
     router: Router,
+    /// The MCP address, with its query.
+    path: String,
     session: String,
     next_id: u64,
     /// The server's `initialize` result.
@@ -31,12 +33,21 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) async fn connect(router: Router) -> Self {
+        Self::connect_to(router, "/mcp").await
+    }
+
+    /// [`Self::connect`] at the MCP address `path` (its query too).
+    pub(crate) async fn connect_to(router: Router, path: &str) -> Self {
         let init = serde_json::json!({
             "jsonrpc": "2.0", "id": 0, "method": "initialize",
             "params": {"protocolVersion": "2024-11-05", "capabilities": {},
                        "clientInfo": {"name": "test-client", "version": "0"}},
         });
-        let resp = router.clone().oneshot(request(&init, None)).await.unwrap();
+        let resp = router
+            .clone()
+            .oneshot(request(path, &init, None))
+            .await
+            .unwrap();
         assert!(resp.status().is_success(), "initialize: {}", resp.status());
         let session = resp
             .headers()
@@ -50,12 +61,13 @@ impl Client {
             serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
         let resp = router
             .clone()
-            .oneshot(request(&initialized, Some(&session)))
+            .oneshot(request(path, &initialized, Some(&session)))
             .await
             .unwrap();
         assert!(resp.status().is_success(), "initialized: {}", resp.status());
         Self {
             router,
+            path: path.to_string(),
             session,
             next_id: 1,
             server,
@@ -72,7 +84,7 @@ impl Client {
         let resp = self
             .router
             .clone()
-            .oneshot(request(&body, Some(&self.session)))
+            .oneshot(request(&self.path, &body, Some(&self.session)))
             .await
             .unwrap();
         assert!(resp.status().is_success(), "{method}: {}", resp.status());
@@ -144,8 +156,8 @@ pub(crate) fn text_of(message: &serde_json::Value) -> String {
         .unwrap_or_default()
 }
 
-fn request(body: &serde_json::Value, session: Option<&str>) -> Request<Body> {
-    let mut req = Request::post("/mcp")
+fn request(path: &str, body: &serde_json::Value, session: Option<&str>) -> Request<Body> {
+    let mut req = Request::post(path)
         .header(header::HOST, HOST)
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::ACCEPT, "application/json, text/event-stream");

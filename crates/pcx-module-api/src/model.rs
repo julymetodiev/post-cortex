@@ -76,6 +76,11 @@ pub enum Block {
         content: String,
         /// Whether the tool failed.
         is_error: bool,
+        /// The images it answered beside its text (docs/modules/agent.md):
+        /// with their bytes in a request, without them as a transcript
+        /// keeps them.
+        #[serde(default)]
+        images: Vec<crate::ToolImage>,
     },
     /// How the turn it closes ended (W25): kept in the transcript, never
     /// sent to a model.

@@ -135,7 +135,7 @@ async fn thread(host: &Host, ws: &str, task: &Value, done: impl Fn(&Value) -> bo
         thread = call(
             host,
             "task_get",
-            json!({ "workspace_id": ws, "task": task["id"] }),
+            json!({ "workspace_id": ws, "task": task["id"], "full": true }),
         )
         .await;
         if done(&thread) {
@@ -292,7 +292,7 @@ async fn a_task_whose_runner_is_offline_waits_and_goes_on_when_it_connects() {
     let after = call(
         &host,
         "task_get",
-        json!({ "workspace_id": ws, "task": task["id"] }),
+        json!({ "workspace_id": ws, "task": task["id"], "full": true }),
     )
     .await;
     assert_eq!(
@@ -388,7 +388,7 @@ async fn a_tasks_thread_asked_in_a_workspace_the_request_names_reads_its_commits
     let thread = call(
         &host,
         "task_get",
-        json!({ "workspace_id": ws, "task": task["id"] }),
+        json!({ "workspace_id": ws, "task": task["id"], "full": true }),
     )
     .await;
     assert_eq!(

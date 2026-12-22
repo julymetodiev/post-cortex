@@ -216,12 +216,13 @@ fn a_declined_decision_waits_for_no_one_and_holds_nothing() {
 
 #[test]
 fn a_comment_is_titled_by_its_first_line() {
-    let c = comment(ON, "first line\nmore", None, Vec::new()).unwrap();
+    let said = |text| Said {
+        text,
+        ..Said::default()
+    };
+    let c = comment(ON, said("first line\nmore")).unwrap();
     assert_eq!(c.title, "first line");
-    assert_eq!(
-        comment(ON, "  ", None, Vec::new()),
-        Err(Broken::Empty("text"))
-    );
+    assert_eq!(comment(ON, said("  ")), Err(Broken::Empty("text")));
     assert_eq!(
         decide(ON, "x", " ", "ana", Risk::None, Stakes::default(), None),
         Err(Broken::Empty("why"))

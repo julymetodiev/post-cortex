@@ -10,9 +10,10 @@
 //! one transaction: of two writers that read the same latest version, the
 //! second one's create or commit fails and is reported as a conflict. The order and
 //! the keys of the latest versions change in the same transaction
-//! ([`crate::surrealdb_storage::document_index`]).
-
-use std::collections::HashMap;
+//! ([`crate::surrealdb_storage::document_index`]), and so do the inverted
+//! time and the keys the latest's row carries: a version that stops being
+//! the latest loses them. A row is written without them ([`DocumentRecord`]
+//! has neither), so an import never carries them.
 
 use crate::port_error::PortResult;
 use crate::port_error::Result;
@@ -20,7 +21,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use surrealdb::types::{RecordId, SurrealValue};
+use surrealdb::types::SurrealValue;
 use uuid::Uuid;
 
 use post_cortex_core::core::document::{
@@ -32,6 +33,7 @@ use post_cortex_ports::storage::{DocumentStore, DocumentWrite, LatestPage, Lates
 use crate::document_order::{Window, window};
 use crate::surrealdb_storage::SurrealDBStorage;
 use crate::surrealdb_storage::document_index::{REINDEX, Reindex, UNINDEX, pair};
+use crate::surrealdb_storage::document_page::PageRead;
 use crate::surrealdb_storage::limit::Limit;
 
 /// Row of the `document` table.
@@ -94,7 +96,8 @@ struct KeyedDocument {
     record: DocumentRecord,
 }
 
-fn row_key(workspace_id: Uuid, id: Uuid, version: u64) -> String {
+/// The record key of version `version` of document `id` of `workspace_id`.
+pub fn row_key(workspace_id: Uuid, id: Uuid, version: u64) -> String {
     format!("{workspace_id}_{id}_{version}")
 }
 
@@ -201,8 +204,8 @@ impl DocumentStore for SurrealDBStorage {
                 let query = db.query(format!(
                     "BEGIN TRANSACTION; \
                      CREATE type::record('document', $key) CONTENT $record RETURN NONE; \
-                     UPDATE type::record('document', $previous) SET latest = false \
-                     RETURN NONE; {REINDEX} \
+                     UPDATE type::record('document', $previous) SET latest = false, \
+                         inv = NONE, keys = NONE RETURN NONE; {REINDEX} \
                      COMMIT TRANSACTION;"
                 ));
                 let created = reindex
@@ -302,44 +305,14 @@ impl DocumentStore for SurrealDBStorage {
     async fn latest_page(&self, query: LatestQuery<'_>) -> PortResult<LatestPage> {
         self.breaker
             .guard(async {
-                let matched = self
-                    .matching(&query)
-                    .await?
+                let (matched, rows) = self.matching(&query, &PageRead::of(&query)?).await?;
+                let matched = matched
                     .into_iter()
-                    .map(|(inv, id, version)| (inv, id, (id, version)))
+                    .map(|place| (place.0, place.1, place))
                     .collect();
                 let Window { page, total, more } =
                     window(matched, query.after.as_ref(), query.limit)?;
-                let records: Vec<RecordId> = page
-                    .iter()
-                    .map(|(id, version)| {
-                        RecordId::new("document", row_key(query.workspace_id, *id, *version))
-                    })
-                    .collect();
-                let mut response = self
-                    .db()
-                    .query("SELECT * OMIT id FROM $records")
-                    .bind(("records", records))
-                    .await?
-                    .check()?;
-                let rows: Vec<DocumentRecord> = response.take(0)?;
-                let mut by_id: HashMap<Uuid, Document> = rows
-                    .into_iter()
-                    .map(|row| row.into_document().map(|d| (d.id, d)))
-                    .collect::<Result<_>>()?;
-                let documents = page
-                    .iter()
-                    .map(|(id, version)| {
-                        by_id.remove(id).ok_or_else(|| {
-                            corrupt(
-                                "document order",
-                                row_key(query.workspace_id, *id, *version),
-                                "names a version that is not stored",
-                            )
-                            .into()
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let documents = self.page_documents(&query, &page, rows).await?;
                 let next = documents.last().filter(|_| more).map(DocumentCursor::of);
                 Ok(LatestPage {
                     documents,
@@ -448,7 +421,8 @@ impl DocumentStore for SurrealDBStorage {
                 };
                 let (ws, doc_id) = (workspace_id.to_string(), id.to_string());
                 // The highest stored version becomes the latest, in its
-                // order with `keys`; none left: out of the order.
+                // order with `keys` (its row gets them back from REINDEX);
+                // none left: out of the order.
                 let (index, reindex) = match &newest {
                     Some(newest) => (REINDEX, Some(Reindex::of(newest, keys.as_deref())?)),
                     None => (UNINDEX, None),
@@ -459,7 +433,7 @@ impl DocumentStore for SurrealDBStorage {
                      FOR $d IN $rows {{ UPSERT type::record('document', $d.key) CONTENT $d.record; }}; \
                      LET $top = math::max((SELECT VALUE version FROM document \
                          WHERE workspace_id = $workspace_id AND doc_id = $doc_id)); \
-                     UPDATE document SET latest = (version = $top) \
+                     UPDATE document SET latest = (version = $top), inv = NONE, keys = NONE \
                          WHERE workspace_id = $workspace_id AND doc_id = $doc_id; {index} \
                      COMMIT TRANSACTION;"
                 ));

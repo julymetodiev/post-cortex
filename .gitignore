@@ -93,5 +93,8 @@ __pycache__/
 # The pin of this checkout to its post-cortex session (owner 2026-11-06)
 .post-cortex.json
 
+# The call graph `scripts/check-architecture.sh --new` builds when latt is installed
+.latt/
+
 # The owner's instructions for coding agents; not published (owner 2026-11-15)
 CLAUDE.md

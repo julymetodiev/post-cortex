@@ -321,3 +321,150 @@ async fn workspaces_forbid_the_remote_reranker() {
     assert_eq!((ws.id, ws.slug.as_str()), (id, "checkout"));
     assert!(!ws.remote_rerank);
 }
+
+/// A document row as step 6 leaves it.
+#[derive(Debug, PartialEq, SurrealValue)]
+struct Placed {
+    doc_id: String,
+    version: i64,
+    inv: Option<i64>,
+    keys: Option<Vec<String>>,
+}
+
+/// Step 6: the latest version of a keyed document gets its inverted time
+/// and keys on its row, an unkeyed one its time only, an older version
+/// neither; both page indexes are defined; a page reads them; and the step
+/// repeated, as after a stop past its first index, changes nothing.
+#[tokio::test]
+async fn version_5_documents_are_placed_for_their_pages() {
+    use post_cortex_core::core::document::{DocumentDraft, DocumentKey, DocumentKind};
+    use post_cortex_ports::storage::{DocumentStore, LatestQuery};
+
+    let storage = written_by_surrealdb_3().await;
+    let ws = Uuid::new_v4();
+    let (keyed, unkeyed) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let kind: DocumentKind = "board/task".parse().unwrap();
+    let key = DocumentKey::new(1, [7; 16]);
+    let draft = |id, title: &str| DocumentDraft {
+        workspace_id: ws,
+        id,
+        kind: kind.clone(),
+        data: post_cortex_core::core::document::DocumentData::Message {
+            type_name: "pcx.board.v1.Task".into(),
+            bytes: vec![10, 1, b'a'],
+        },
+        title: title.into(),
+        text: String::new(),
+        author: None,
+        keys: vec![key],
+    };
+    storage.put_document(draft(keyed, "one"), 0).await.unwrap();
+    storage.put_document(draft(keyed, "two"), 1).await.unwrap();
+    let (old, _) = draft(unkeyed, "old").into_version(1, post_cortex_ports::conformance::at(1));
+    storage
+        .restore_document_versions(ws, unkeyed, vec![old], false, None)
+        .await
+        .unwrap();
+    // What version 5 left: no inverted time, keys or page indexes.
+    storage
+        .db()
+        .query(
+            "REMOVE INDEX idx_document_page ON document; \
+             REMOVE INDEX idx_document_page_key ON document; \
+             UPDATE document SET inv = NONE, keys = NONE; \
+             UPSERT pcx_meta:schema SET version = 5;",
+        )
+        .await
+        .unwrap()
+        .check()
+        .unwrap();
+    let placed = || async {
+        let mut response = storage
+            .db()
+            .query(
+                "SELECT doc_id, version, inv, keys FROM document ORDER BY doc_id, version; \
+                 SELECT VALUE inv FROM document_order ORDER BY doc_id;",
+            )
+            .await
+            .unwrap();
+        let rows: Vec<Placed> = response.take(0).unwrap();
+        let order: Vec<i64> = response.take(1).unwrap();
+        (rows, order)
+    };
+    let row = |id: Uuid, version, inv, keys| Placed {
+        doc_id: id.to_string(),
+        version,
+        inv,
+        keys,
+    };
+
+    for _ in 0..2 {
+        migrate(&storage.db(), "test").await.unwrap();
+        assert_eq!(data_version(&storage.db()).await.unwrap(), DATA_VERSION);
+        let (rows, order) = placed().await;
+        assert_eq!(
+            rows,
+            [
+                row(keyed, 1, None, None),
+                row(keyed, 2, Some(order[0]), Some(vec![key.to_string()])),
+                row(unkeyed, 1, Some(order[1]), None),
+            ]
+        );
+        let query = LatestQuery {
+            workspace_id: ws,
+            kind: &kind,
+            keys: &[key],
+            after: None,
+            limit: 10,
+        };
+        let page = storage.latest_page(query).await.unwrap();
+        assert_eq!(
+            page.documents
+                .iter()
+                .map(|d| (d.id, d.version))
+                .collect::<Vec<_>>(),
+            [(keyed, 2), (unkeyed, 1)]
+        );
+        // Defined, built or building in the background.
+        for index in ["idx_document_page", "idx_document_page_key"] {
+            storage
+                .db()
+                .query(format!("INFO FOR INDEX {index} ON document"))
+                .await
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+        // As a start that stopped after the first index left it.
+        storage
+            .db()
+            .query(
+                "REMOVE INDEX idx_document_page_key ON document; \
+                 UPSERT pcx_meta:schema SET version = 5;",
+            )
+            .await
+            .unwrap()
+            .check()
+            .unwrap();
+    }
+}
+
+/// Step 6's update reads a workspace's latest rows through their index:
+/// a scan of the whole table is what TiKV's client refused on prod.
+#[tokio::test]
+async fn the_fill_of_step_6_never_scans_the_table() {
+    let storage = written_by_surrealdb_3().await;
+    let mut response = storage
+        .db()
+        .query(format!("{} EXPLAIN;", FILL.trim_end_matches(';')))
+        .bind(("workspace_id", Uuid::new_v4().to_string()))
+        .bind(("fields", HashMap::<String, PageFields>::new()))
+        .await
+        .unwrap()
+        .check()
+        .unwrap();
+    let plan: surrealdb::types::Value = response.take(0).unwrap();
+    let plan = plan.into_json_value().to_string();
+    assert!(plan.contains("idx_document_latest"), "{plan}");
+    assert!(!plan.contains("TableScan"), "{plan}");
+}

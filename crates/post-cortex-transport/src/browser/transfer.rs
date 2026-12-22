@@ -29,11 +29,12 @@
 //!   each conflict in its result's `errors`, as every way in does.
 //! - **Jobs**: `GET /v1/transfers` answers `{"jobs": [*job*, ...]}`, newest
 //!   first; `GET /v1/transfers/{id}` a job.
-//! - **Blobs** (W24, [`blobs`]): `POST /v1/blobs?workspace_id=` with an
-//!   image as the raw body answers what it is (`BlobInfo` as JSON);
-//!   `POST /v1/blobs/link` with `{"workspace_id", "sha256"}` answers a
-//!   single-use link (`{"url": "/v1/blobs/<ticket>", "expires_in"}`) whose
-//!   `GET` is the image.
+//! - **Blobs** (W24, [`blobs`]): `POST /v1/blobs?workspace_id=&name=` with
+//!   a file as the raw body answers what it is (`BlobInfo` as JSON);
+//!   `POST /v1/blobs/link` with `{"workspace_id", "sha256", "name"}`
+//!   (`name` optional) answers a single-use link (`{"url":
+//!   "/v1/blobs/<ticket>", "expires_in"}`) whose `GET` is the file, an image
+//!   inline and any other as an attachment.
 //!
 //! A *job* is `{"id", "kind": "export"|"import", "scope":
 //! "all"|"workspace"|"session", "workspace_id" ("" without one), "state":
@@ -106,7 +107,7 @@ pub struct BrowserTransfer {
     /// The release an export's archive names (the binary's).
     release: &'static str,
     exports: Tickets<Ticket>,
-    blobs: Tickets<pb::BlobRequest>,
+    blobs: Tickets<blobs::BlobLink>,
     link_base: String,
 }
 

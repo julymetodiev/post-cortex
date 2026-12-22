@@ -128,7 +128,7 @@ async fn a_team_that_starts_goes_on_with_the_work_a_stop_cut_short() {
                 &after,
                 "julius",
                 "task_get",
-                json!({ "workspace_id": ws, "task": id }),
+                json!({ "workspace_id": ws, "task": id, "full": true }),
             )
             .await;
             thread["comments"]

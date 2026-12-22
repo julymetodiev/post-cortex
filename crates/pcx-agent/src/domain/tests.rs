@@ -137,6 +137,7 @@ fn failed(content: &str) -> Block {
         tool_use_id: "1".to_string(),
         content: content.to_string(),
         is_error: true,
+        images: Vec::new(),
     }
 }
 
@@ -155,6 +156,7 @@ fn a_turn_stops_at_the_third_same_failure_in_a_row_and_a_success_does_not_reset_
         tool_use_id: "2".to_string(),
         content: "fine".to_string(),
         is_error: false,
+        images: Vec::new(),
     };
     assert_eq!(failures.see(&[ok]), None);
     assert_eq!(failures.see(&[failed("b")]), Some("b".to_string()));

@@ -135,6 +135,11 @@ pub fn with_fallback(
     tonic::service::Routes::from(routes.into_axum_router().fallback_service(fallback(others)))
 }
 
+/// Largest answer of an RPC read through [`unary`]: an image a tool gives
+/// an agent whole (memory's `ReadBlob`, at most 5 MiB) with the rest of its
+/// message; tonic reads at most 4 MiB unless told.
+const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
+
 /// Call `path` through `channel` with `request`, a message's bytes (the
 /// caller sets its metadata): the answer's bytes, unread.
 ///
@@ -145,7 +150,7 @@ pub async fn unary(
     path: PathAndQuery,
     request: tonic::Request<Vec<u8>>,
 ) -> Result<Vec<u8>, ModuleError> {
-    let mut grpc = tonic::client::Grpc::new(channel);
+    let mut grpc = tonic::client::Grpc::new(channel).max_decoding_message_size(MAX_ANSWER_BYTES);
     grpc.ready().await.map_err(|e| {
         ModuleError::new(
             ModuleErrorKind::Unavailable,

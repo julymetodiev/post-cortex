@@ -13,6 +13,7 @@ async fn a_member_turn_adds_its_instructions_model_and_allowed_tools() {
         tools: &tools,
         hooks: &hooks,
         transcript: &kept,
+        images: &NoImages,
         context: None,
         settings: &settings,
         scope: &scope,
@@ -53,6 +54,7 @@ async fn a_tool_the_turn_was_not_given_is_refused_when_called() {
             tools: &tools,
             hooks: &hooks,
             transcript: &kept,
+            images: &NoImages,
             context: None,
             settings: &settings,
             scope: &scope,
@@ -92,9 +94,8 @@ impl crate::ports::Tools for Away {
 
     async fn call(&self, _: &str, _: serde_json::Value) -> crate::ports::ToolAnswer {
         crate::ports::ToolAnswer {
-            content: "the runner is offline".to_string(),
-            is_error: true,
             offline: true,
+            ..crate::ports::ToolAnswer::failed("the runner is offline".to_string())
         }
     }
 }
@@ -110,6 +111,7 @@ async fn a_tool_on_a_runner_that_is_away_ends_the_turn_to_wait_with_its_call_ans
         tools: &Away,
         hooks: &hooks,
         transcript: &kept,
+        images: &NoImages,
         context: None,
         settings: &settings,
         scope: &scope,
@@ -132,4 +134,29 @@ async fn a_tool_on_a_runner_that_is_away_ends_the_turn_to_wait_with_its_call_ans
             .any(|b| matches!(b, Block::ToolResult { is_error: true, .. })),
         "its call stays answered, for the turn that goes on"
     );
+}
+
+#[tokio::test]
+async fn a_blocked_tool_is_not_run_and_a_blocked_prompt_is_not_kept() {
+    let model = Scripted::with(vec![Ok(read_call()), Ok(said("Fine."))]);
+    let (tools, kept) = (Echo::default(), Kept::default());
+    let hooks = Heard {
+        blocks: Some("PreToolUse"),
+        ..Heard::default()
+    };
+    let (end, events) = turn(&model, &tools, &hooks, &kept, "Read it").await;
+    assert_eq!(end.stop, TurnStop::Answered(StopReason::EndTurn));
+    assert!(tools.called.lock().is_empty());
+    assert!(
+        matches!(&events[1], TurnEvent::ToolResult { is_error: true, content, .. } if content == "Blocked: not now")
+    );
+
+    let hooks = Heard {
+        blocks: Some("UserPromptSubmit"),
+        ..Heard::default()
+    };
+    let kept = Kept::default();
+    let (end, _) = turn(&Scripted::default(), &tools, &hooks, &kept, "No").await;
+    assert_eq!(end.stop, TurnStop::Blocked("not now".into()));
+    assert!(kept.turns.lock().is_empty());
 }

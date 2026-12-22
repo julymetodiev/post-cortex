@@ -14,6 +14,7 @@ use crate::tools::operations;
 
 mod admin;
 mod assembly;
+mod attachment;
 mod document;
 mod entity;
 #[cfg(test)]
@@ -68,6 +69,8 @@ pub async fn dispatch(
         "assemble_context" => assembly::handle(memory, arguments, caller.person).await,
         "manage_entity" => entity::handle(memory, arguments).await,
         "admin" => admin::handle(memory, arguments, version).await,
+        "attachment_read" => attachment::read(memory, arguments).await,
+        "attachment_put" => attachment::put(memory, arguments).await,
         _ => return None,
     })
 }

@@ -122,6 +122,8 @@ portpicker.workspace = true
 tokio-stream = { workspace = true, features = ["net"] }
 http-body-util.workspace = true
 bytes.workspace = true
+# An attachment's bytes over MCP (attachment_tests).
+base64.workspace = true
 
 
 [features]

@@ -2,7 +2,7 @@
   "mcpServers": {
     "post-cortex": {
       "type": "http",
-      "url": "${user_config.url}/mcp",
+      "url": "${user_config.url}/mcp?project=${CLAUDE_PROJECT_DIR}",
       "headers": {
         "Authorization": "Bearer ${user_config.api_key}",
         "X-PCX-Author": "claude-code"

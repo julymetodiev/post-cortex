@@ -98,6 +98,7 @@ impl Documents for HostDocuments<'_> {
         expected: u64,
         data: prost_types::Any,
         text: &str,
+        author: Option<&str>,
     ) -> Result<PutDocumentResponse, ModuleError> {
         let request = PutDocumentRequest {
             workspace_id: self.workspace.to_string(),
@@ -106,7 +107,7 @@ impl Documents for HostDocuments<'_> {
             data: Some(data),
             text: text.to_string(),
             expected_version: expected,
-            author: None,
+            author: author.map(str::to_string),
         };
         Ok(self
             .client()
@@ -136,6 +137,7 @@ impl Documents for HostDocuments<'_> {
             .into_inner();
         Ok(Page {
             documents: page.documents,
+            total: page.total,
             next: Some(page.next_cursor).filter(|next| !next.is_empty()),
         })
     }

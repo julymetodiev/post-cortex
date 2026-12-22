@@ -13,6 +13,8 @@ documentation = "https://docs.rs/pcx-provider-anthropic"
 
 [dependencies]
 pcx-module-api.workspace = true
+# A tool's image in a tool result (request.rs).
+base64.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
 reqwest = { workspace = true, features = ["stream"] }

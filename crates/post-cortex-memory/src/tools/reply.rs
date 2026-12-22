@@ -24,6 +24,7 @@ pub fn with<T: Serialize>(text: impl Into<String>, response: &T) -> Result<ToolO
         data: Some(data),
         failed: false,
         meta: None,
+        images: Vec::new(),
     })
 }
 

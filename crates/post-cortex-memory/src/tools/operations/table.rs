@@ -3,8 +3,14 @@
 
 //! The rows of the operation table.
 
-use crate::tools::operations::{
-    Count, Counter, Effect, McpRoute, Operation, RERANKED, Rerank, ScopeFields, Tally,
+use crate::tools::operations::{Count, Counter, Effect, McpRoute, Operation, ScopeFields};
+
+mod effects;
+
+use effects::{
+    BLOB_BYTES, ENVELOPE, EXPORT, IMPORT, IMPORT_START, NONE, PROJECT, READ, RECORDS_SCOPE, SEARCH,
+    SEARCH_RERANKS, SESSION, SESSION_WORKSPACE, VIEW_SCOPE, VIEW_SEARCH, WORKSPACE, delete, tally,
+    write,
 };
 
 /// An MCP route.
@@ -90,6 +96,22 @@ const fn blob(
     }
 }
 
+/// A row of the `pcx.v1.Blobs` service that MCP clients call too: one RPC
+/// (the models' tool) and its MCP tool.
+const fn blob_tool(
+    name: &'static str,
+    capability: &'static str,
+    summary: &'static str,
+    response: &'static str,
+    mcp: &'static [McpRoute],
+    rpc: &'static [&'static str],
+) -> Row {
+    Row {
+        mcp,
+        ..blob(name, capability, summary, response, rpc)
+    }
+}
+
 impl Row {
     /// The operation, with what it does to memory and its scope fields.
     const fn does(self, effect: Effect, scope: ScopeFields) -> Operation {
@@ -108,95 +130,6 @@ impl Row {
         }
     }
 }
-
-/// Reads only.
-const READ: Effect = Effect::Read;
-
-/// A search that never reranks.
-const SEARCH: Effect = Effect::Search { rerank: None };
-
-/// A search whose `mode` decides the reranker.
-const SEARCH_RERANKS: Effect = Effect::Search {
-    rerank: Some(Rerank {
-        field: "mode",
-        values: &["local", "accurate"],
-        fallback: "fast",
-        answered: RERANKED,
-        withheld: "rerank_withheld",
-    }),
-};
-
-/// A view search whose `mode` decides the reranker.
-const VIEW_SEARCH: Effect = Effect::Search {
-    rerank: Some(Rerank {
-        field: "mode",
-        values: &["SEARCH_MODE_LOCAL", "SEARCH_MODE_ACCURATE"],
-        fallback: "SEARCH_MODE_FAST",
-        answered: RERANKED,
-        withheld: "rerank_withheld",
-    }),
-};
-
-/// A committed import adds the records, workspaces and messages its answer
-/// counts; a preview writes nothing.
-const IMPORT: Effect = Effect::Write {
-    counts: &[
-        tally(Counter::Records, Count::Answer("updates_imported")),
-        tally(Counter::Workspaces, Count::Answer("workspaces_imported")),
-        tally(Counter::Messages, Count::Answer("messages_imported")),
-    ],
-    commit: Some("settings.commit"),
-};
-
-/// A started import adds what its staged preview counts (the archive's
-/// records, workspaces and messages after its filters), which its job
-/// carries in `result` until it ends (docs/memory.md, transfer jobs).
-const IMPORT_START: Effect = write(&[
-    tally(Counter::Records, Count::Answer("result.updates")),
-    tally(Counter::Workspaces, Count::Answer("result.workspaces")),
-    tally(Counter::Messages, Count::Answer("result.messages")),
-]);
-
-const fn tally(counter: Counter, by: Count) -> Tally {
-    Tally { counter, by }
-}
-
-const fn write(counts: &'static [Tally]) -> Effect {
-    Effect::Write {
-        counts,
-        commit: None,
-    }
-}
-
-const fn delete(counts: &'static [Tally]) -> Effect {
-    Effect::Delete { counts }
-}
-
-const fn scope(
-    sessions: &'static [&'static str],
-    workspaces: &'static [&'static str],
-) -> ScopeFields {
-    ScopeFields {
-        sessions,
-        workspaces,
-    }
-}
-
-/// The whole instance.
-const NONE: ScopeFields = scope(&[], &[]);
-const SESSION: ScopeFields = scope(&["session_id"], &[]);
-const WORKSPACE: ScopeFields = scope(&[], &["workspace_id"]);
-const SESSION_WORKSPACE: ScopeFields = scope(&["session_id"], &["workspace_id"]);
-/// A project key placed in a workspace (or the whole instance).
-const PROJECT: ScopeFields = scope(&[], &["workspace"]);
-const EXPORT: ScopeFields = scope(&["session_ids"], &["workspace_id"]);
-/// The scope of a hook event's envelope (`pcx.module.v1`).
-const ENVELOPE: ScopeFields = scope(&["scope.session_id"], &["scope.workspace_id"]);
-/// The `scope` message of a `pcx.views.v1` request.
-const VIEW_SCOPE: ScopeFields = scope(&["scope.session_id"], &["scope.workspace_id"]);
-/// A record list: the view scope, or one session of it.
-const RECORDS_SCOPE: ScopeFields =
-    scope(&["scope.session_id", "session_id"], &["scope.workspace_id"]);
 
 /// Every user-facing operation.
 #[rustfmt::skip]
@@ -376,16 +309,22 @@ pub static OPERATIONS: &[Operation] = &[
     op("document.delete", "documents::delete", "Delete a document with every version", "DocumentDeleted",
         &[mcp("manage_document", &["delete"])], &["DeleteDocument"], &[])
         .does(delete(&[]), WORKSPACE),
-    // Blobs: the images documents name (W24)
-    blob("blob.put", "blobs::put", "Keep an image of a workspace (stream)", "BlobInfo",
+    // Blobs: the files documents name (W24; any file, owner 2026-12-13)
+    blob("blob.put", "blobs::put", "Keep a file of a workspace (stream)", "BlobInfo",
         &["PutBlob"])
-        .does(write(&[]), WORKSPACE),
-    blob("blob.get", "blobs::get", "The bytes of an image (stream)", "BlobChunk",
+        .does(write(BLOB_BYTES), WORKSPACE),
+    blob("blob.get", "blobs::get", "The bytes of a file (stream)", "BlobChunk",
         &["GetBlob"])
         .does(READ, WORKSPACE),
-    blob("blob.stat", "blobs::stat", "What an image is", "BlobInfo",
+    blob("blob.stat", "blobs::stat", "What a file is", "BlobInfo",
         &["StatBlob"])
         .does(READ, WORKSPACE),
+    blob_tool("blob.read", "blobs::read", "A part of an attached file, for an agent", "BlobPart",
+        &[mcp("attachment_read", &[])], &["ReadBlob"])
+        .does(READ, WORKSPACE),
+    blob_tool("blob.attach", "blobs::put", "Attach a file an agent made", "AttachedBlob",
+        &[mcp("attachment_put", &[])], &["AttachBlob"])
+        .does(write(BLOB_BYTES), WORKSPACE),
     // Freshness
     op("source.register", "freshness::register", "Register a record's source reference", "RegisterSourceAck",
         &[], &["RegisterSource"], &[])

@@ -8,13 +8,16 @@
 //! policy within [`TOOL_DEADLINE`], cancelled with the MCP request, with the
 //! caller as the default author. [`call_result`] maps a tool's output or
 //! error onto MCP in one place. `prompts/list` and `prompts/get` are the
-//! host's prompts, in the same scope as a tool call.
+//! host's prompts, in the same scope as a tool call. A call of a module's
+//! RPC that names no workspace names its client's project's, when the
+//! client's address names its directory (`/mcp?project=<dir>`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use pcx_host::Host;
 use pcx_module_api::{Effect, ModuleError, Scope, ToolOutput, ToolSpec, metadata};
+use post_cortex_memory::Memory;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, CustomNotification,
     ErrorData as McpError, Extensions, GetPromptRequestParams, GetPromptResponse, Implementation,
@@ -41,18 +44,74 @@ pub use author::{author_value, header_author};
 /// Longest a tool call may run.
 pub const TOOL_DEADLINE: Duration = Duration::from_secs(300);
 
+/// The query parameter of the MCP address that names the client's project
+/// directory (docs/host.md, a tool's workspace): the Claude Code plugin's
+/// `/mcp?project=${CLAUDE_PROJECT_DIR}`, percent-encoded by the client.
+const PROJECT_PARAMETER: &str = "project";
+
+/// The field of a module's RPC tool that names its workspace.
+const WORKSPACE_FIELD: &str = "workspace_id";
+
 /// The MCP service over one host.
 #[derive(Clone)]
 pub struct McpService {
     host: Arc<Host>,
+    memory: Arc<Memory>,
     instructions: &'static str,
 }
 
 impl McpService {
-    /// The MCP service over `host`, telling clients `instructions`.
+    /// The MCP service over `host`, whose projects `memory` knows, telling
+    /// clients `instructions`.
     #[must_use]
-    pub fn new(host: Arc<Host>, instructions: &'static str) -> Self {
-        Self { host, instructions }
+    pub fn new(host: Arc<Host>, memory: Arc<Memory>, instructions: &'static str) -> Self {
+        Self {
+            host,
+            memory,
+            instructions,
+        }
+    }
+
+    /// The workspace of the client's project for a call of `tool`, a
+    /// module's RPC, that names none: the one its directory was resolved
+    /// in (`Projects::workspace_of_dir`); none for any other call, or a
+    /// directory no resolution named.
+    fn project_workspace(
+        &self,
+        tool: &str,
+        arguments: &serde_json::Map<String, serde_json::Value>,
+        context: &RequestContext<RoleServer>,
+    ) -> Option<String> {
+        if arguments.contains_key(WORKSPACE_FIELD) || self.host.rpc_path(tool).is_none() {
+            return None;
+        }
+        let query = context
+            .extensions
+            .get::<axum::http::request::Parts>()?
+            .uri
+            .query()?;
+        let dir = project_dir(query)?;
+        self.memory
+            .projects
+            .workspace_of_dir(&dir)
+            .map(|id| id.to_string())
+    }
+}
+
+/// The directory [`PROJECT_PARAMETER`] of `query` names, percent-decoded;
+/// none when it names none, or one that is not UTF-8 (logged: the call
+/// then names no workspace, as without it).
+fn project_dir(query: &str) -> Option<String> {
+    let value = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(PROJECT_PARAMETER)?.strip_prefix('='))?;
+    match percent_encoding::percent_decode_str(value).decode_utf8() {
+        Ok(dir) if dir.is_empty() => None,
+        Ok(dir) => Some(dir.into_owned()),
+        Err(e) => {
+            warn!("the MCP address names a project directory that is not UTF-8: {e}");
+            None
+        }
     }
 }
 
@@ -102,7 +161,11 @@ impl ServerHandler for McpService {
             return Err(McpError::invalid_params("tool not found", None));
         }
         let scope = client_scope(&context);
-        let arguments = serde_json::Value::Object(request.arguments.unwrap_or_default());
+        let mut arguments = request.arguments.unwrap_or_default();
+        if let Some(workspace) = self.project_workspace(&request.name, &arguments, &context) {
+            arguments.insert(WORKSPACE_FIELD.to_string(), workspace.into());
+        }
+        let arguments = serde_json::Value::Object(arguments);
         // An MCP client is an agent: a tool only a person calls is refused.
         let call = self.host.call_for_agent(&scope, &request.name, arguments);
         let outcome = if context.meta.protocol_version().is_some() {
@@ -227,10 +290,13 @@ fn tool(spec: &ToolSpec) -> Tool {
 pub const RESULTS: &str = "\n\nResults:\n";
 
 /// The MCP result of a tool's outcome: its text (none for an RPC's, which
-/// has only data), then its data as `Results:`, its meta as `_meta`; a failure is a tool error (`isError: true`) with its
+/// has only data), then its data as `Results:`, then each of its images as
+/// image content (base64), its meta as `_meta`; a failure is a tool error (`isError: true`) with its
 /// message, then its details as `Details:`. Clients render a tool call's
 /// JSON-RPC error opaquely, so a known tool never answers with one.
 pub fn call_result(outcome: Result<ToolOutput, ModuleError>) -> CallToolResult {
+    use base64::Engine;
+
     let (contents, failed, meta) = match outcome {
         Ok(output) => {
             let mut contents = Vec::new();
@@ -239,6 +305,10 @@ pub fn call_result(outcome: Result<ToolOutput, ModuleError>) -> CallToolResult {
             }
             if let Some(data) = output.data {
                 contents.push(ContentBlock::text(format!("{RESULTS}{data}")));
+            }
+            for image in output.images {
+                let data = base64::engine::general_purpose::STANDARD.encode(&image.data);
+                contents.push(ContentBlock::image(data, image.media_type));
             }
             (contents, output.failed, output.meta)
         }

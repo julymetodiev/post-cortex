@@ -68,7 +68,7 @@ async fn a_plan_counts_its_tasks_and_a_task_waits_on_others() {
         ))
         .await
         .unwrap();
-    let listed = board.tasks(on, None).await.unwrap().tasks;
+    let listed = board.tasks(on, None, None).await.unwrap().tasks;
     let of = |id: &str| {
         listed
             .iter()
@@ -86,7 +86,7 @@ async fn a_plan_counts_its_tasks_and_a_task_waits_on_others() {
         of(&proto.task.document.id).waited_on_by,
         [view.task.document.id.as_str()]
     );
-    let plans = board.tasks(on, None).await.unwrap().plans;
+    let plans = board.tasks(on, None, None).await.unwrap().plans;
     assert_eq!(
         plans
             .iter()
@@ -94,7 +94,10 @@ async fn a_plan_counts_its_tasks_and_a_task_waits_on_others() {
             .collect::<Vec<_>>(),
         [plan_id.as_str()]
     );
-    let thread = board.thread(&view.task.document.id).await.unwrap();
+    let thread = board
+        .thread(&view.task.document.id, &Whole::All)
+        .await
+        .unwrap();
     let ids = |placed: &[Placed]| -> Vec<String> {
         placed.iter().map(|p| p.task.document.id.clone()).collect()
     };
@@ -107,7 +110,7 @@ async fn a_plan_counts_its_tasks_and_a_task_waits_on_others() {
         Some(plan_id.clone())
     );
     assert_eq!(thread.related.plan_tasks.len(), 2);
-    let of_plan = board.thread(&plan_id).await.unwrap();
+    let of_plan = board.thread(&plan_id, &Whole::All).await.unwrap();
     assert_eq!(of_plan.related.plan_tasks.len(), 2, "a plan lists its own");
     // In the columns' order: todo first, done last.
     assert_eq!(
@@ -132,7 +135,7 @@ async fn a_move_places_the_task_before_another_and_in_another_plan() {
         tasks.into_iter().map(|t| t.task.data.title).collect()
     };
     assert_eq!(
-        titles(board.tasks(on, Some("todo")).await.unwrap().tasks),
+        titles(board.tasks(on, Some("todo"), None).await.unwrap().tasks),
         ["first", "second", "plan"]
     );
     let moved = board
@@ -152,7 +155,7 @@ async fn a_move_places_the_task_before_another_and_in_another_plan() {
         Some(plan.task.document.id.as_str())
     );
     assert_eq!(
-        titles(board.tasks(on, Some("todo")).await.unwrap().tasks),
+        titles(board.tasks(on, Some("todo"), None).await.unwrap().tasks),
         ["second", "first", "plan"]
     );
     let out = board
@@ -256,13 +259,20 @@ async fn a_canceled_task_is_kept_with_its_note_and_canceling_needs_close() {
         .await
         .unwrap();
     assert_eq!(canceled.task.data.column, "canceled");
-    let thread = ana.thread(&task.task.document.id).await.unwrap();
+    let thread = ana
+        .thread(&task.task.document.id, &Whole::All)
+        .await
+        .unwrap();
     assert_eq!(thread.comments.len(), 1, "a refused move writes no note");
     assert_eq!(
-        thread.comments[0].document.text,
+        thread.comments[0].comment.document.text,
         "Superseded by the new launch"
     );
-    let of_plan = ana.thread(&plan.task.document.id).await.unwrap().task;
+    let of_plan = ana
+        .thread(&plan.task.document.id, &Whole::All)
+        .await
+        .unwrap()
+        .task;
     assert_eq!(
         of_plan.standing.progress,
         Some(Progress { done: 0, total: 0 }),
@@ -321,11 +331,54 @@ async fn a_key_the_board_knows_answers_its_task_unchanged() {
     assert_eq!(long.kind, ModuleErrorKind::InvalidArgument);
     assert_eq!(
         board
-            .tasks(&on.document.id, None)
+            .tasks(&on.document.id, None, None)
             .await
             .unwrap()
             .tasks
             .len(),
         3
     );
+}
+
+#[tokio::test]
+async fn a_key_prefix_lists_only_its_tasks_with_their_own_comments() {
+    let (docs, memory) = (documents(), Memory::default());
+    let board = Service::new(&docs, &memory, &Git, &memory, Some("ana"), None);
+    let on = board
+        .create_board("Ops", columns(), vec![], None)
+        .await
+        .unwrap();
+    let keyed = |title: &str, key: &str| AddTaskRequest {
+        board: on.document.id.clone(),
+        title: title.into(),
+        key: Some(key.into()),
+        ..Default::default()
+    };
+    for (title, key) in [
+        ("Disk 1", "am:abc:1"),
+        ("Disk 2", "am:abc:2"),
+        ("CPU", "am:def:1"),
+    ] {
+        let added = board.add_task(keyed(title, key)).await.unwrap();
+        board
+            .comment(
+                &added.task.task.document.id,
+                Said {
+                    text: "Fires again.",
+                    ..Said::default()
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let listed = board
+        .tasks(&on.document.id, None, Some("am:abc:"))
+        .await
+        .unwrap()
+        .tasks;
+    let seen: Vec<(&str, u32)> = listed
+        .iter()
+        .map(|p| (p.task.data.title.as_str(), p.comments))
+        .collect();
+    assert_eq!(seen, vec![("Disk 1", 1), ("Disk 2", 1)]);
 }

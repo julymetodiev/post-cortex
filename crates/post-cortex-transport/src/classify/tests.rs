@@ -104,6 +104,7 @@ fn mcp_answers_carry_their_counts() {
         data: Some(json!({ "session_id": "s", "deleted": 4, "remaining": 0 })),
         failed: false,
         meta: None,
+        images: Vec::new(),
     };
     let result = serde_json::to_value(crate::mcp::call_result(Ok(output))).unwrap();
     assert_eq!(mcp_answer_count(&result, "deleted").unwrap(), 4);
@@ -112,6 +113,7 @@ fn mcp_answers_carry_their_counts() {
         data: None,
         failed: false,
         meta: None,
+        images: Vec::new(),
     })))
     .unwrap();
     assert!(mcp_answer_count(&bare, "deleted").is_err());
@@ -127,6 +129,7 @@ fn mcp_answers_carry_their_flags_in_their_meta() {
             data: Some(data),
             failed: false,
             meta: meta.and_then(|m| m.as_object().cloned()),
+            images: Vec::new(),
         })))
         .unwrap()
     };

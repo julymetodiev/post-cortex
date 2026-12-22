@@ -173,6 +173,7 @@ pub async fn handle(memory: &Memory, params: Value, client: Option<String>) -> O
                     name,
                     workspace: req.workspace.clone(),
                     client,
+                    dir: None,
                 })
                 .await
                 .map_err(Failure::from)?;

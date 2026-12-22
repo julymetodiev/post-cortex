@@ -65,13 +65,18 @@ fn invalid(message: String) -> ModelFailure {
 }
 
 /// The wire messages of `message`. A user message's tool results become
-/// `tool` messages, its text one user message; an assistant's text and
-/// tool calls one assistant message. Reasoning is not sent back: the wire
-/// has no field for it.
+/// `tool` messages, whose content is text only, then the images they
+/// answered one user message of `image_url`s (`data:` URLs,
+/// docs/modules/agent.md), then its text one user message; an assistant's
+/// text and tool calls one assistant message. Reasoning is not sent back:
+/// the wire has no field for it.
 fn wire_messages(message: &ModelMessage) -> Result<Vec<Value>, ModelFailure> {
+    use base64::Engine;
+
     let mut texts = Vec::new();
     let mut calls = Vec::new();
     let mut results = Vec::new();
+    let mut pictures = Vec::new();
     for block in &message.blocks {
         match (message.role, block) {
             (_, Block::Text { text } | Block::Summary { text }) => texts.push(text.as_str()),
@@ -92,10 +97,19 @@ fn wire_messages(message: &ModelMessage) -> Result<Vec<Value>, ModelFailure> {
                 Block::ToolResult {
                     tool_use_id,
                     content,
+                    images,
                     ..
                 },
-            ) => results
-                .push(json!({ "role": "tool", "tool_call_id": tool_use_id, "content": content })),
+            ) => {
+                results.push(
+                    json!({ "role": "tool", "tool_call_id": tool_use_id, "content": content }),
+                );
+                pictures.extend(images.iter().map(|image| {
+                    let data = base64::engine::general_purpose::STANDARD.encode(&image.data);
+                    json!({ "type": "image_url",
+                        "image_url": { "url": format!("data:{};base64,{data}", image.media_type) } })
+                }));
+            }
             (Role::User, Block::ToolUse { id, .. }) => {
                 return Err(invalid(format!("a user message calls tool {id}")));
             }
@@ -110,6 +124,12 @@ fn wire_messages(message: &ModelMessage) -> Result<Vec<Value>, ModelFailure> {
     Ok(match message.role {
         Role::User => {
             let mut all = results;
+            if !pictures.is_empty() {
+                let mut parts =
+                    vec![json!({ "type": "text", "text": "The images the tools answered:" })];
+                parts.extend(pictures);
+                all.push(json!({ "role": "user", "content": parts }));
+            }
             if !text.is_empty() {
                 all.push(json!({ "role": "user", "content": text }));
             }

@@ -29,7 +29,11 @@ Project (project_ids), first hit wins:
        one. An entry written before identities (no "identity") is a miss
        for a backend reached with a token, so it is resolved again and
        overwritten; ids the backend refuses (HTTP 403 or 404) are dropped;
-    4. POST /api/projects/resolve {key, name, client, workspace}, then cached.
+    4. POST /api/projects/resolve {key, name, client, workspace, dir}, then
+       cached. `dir` is the client's project directory (CLAUDE_PROJECT_DIR):
+       the server binds it to the project's workspace, so the plugin's MCP
+       calls, whose address names it (/mcp?project=), work there without a
+       workspace_id. A cached entry of another dir is resolved again.
 
 Project key: the git `origin` URL normalised (no scheme, user, port or
 `.git`; `git@host:a/b` is `host/a/b`; host lowercased), else
@@ -263,23 +267,30 @@ def _cache_path():
     return os.path.join(config_dir(), "projects.json")
 
 
-def _entry_ids(entry, url, token):
-    """The ids of a cache entry when it is for the backend at `url` and the
-    identity of `token`, else None."""
+def client_dir():
+    """The client's project directory, as its MCP address names it, or None."""
+    return _clean(os.environ.get("CLAUDE_PROJECT_DIR"))
+
+
+def _entry_ids(entry, url, token, dir=None):
+    """The ids of a cache entry when it is for the backend at `url`, the
+    identity of `token` and (when given) the client's `dir`, else None."""
     if not isinstance(entry, dict) or (entry.get("url") or "").rstrip("/") != url.rstrip("/"):
         return None
     if _clean(entry.get("identity")) != identity(token):
+        return None
+    if dir and _clean(entry.get("dir")) != dir:
         return None
     if _clean(entry.get("session_id")) and _clean(entry.get("workspace_id")):
         return {"session_id": entry["session_id"], "workspace_id": entry["workspace_id"]}
     return None
 
 
-def cached_ids(key, url, token):
-    return _entry_ids(_read_json(_cache_path()).get(key), url, token)
+def cached_ids(key, url, token, dir=None):
+    return _entry_ids(_read_json(_cache_path()).get(key), url, token, dir)
 
 
-def cache_ids(key, url, token, ids):
+def cache_ids(key, url, token, ids, dir=None):
     cache = _read_json(_cache_path())
     entry = {
         "workspace_id": ids["workspace_id"],
@@ -288,6 +299,8 @@ def cache_ids(key, url, token, ids):
     }
     if identity(token):
         entry["identity"] = identity(token)
+    if dir:
+        entry["dir"] = dir
     cache[key] = entry
     _write_json(_cache_path(), cache)
 
@@ -303,10 +316,12 @@ def forget_ids(key, url, token, ids):
     return True
 
 
-def resolve_remote(url, token, key, name, author=AUTHOR, workspace=None, timeout=5):
+def resolve_remote(url, token, key, name, author=AUTHOR, workspace=None, timeout=5, dir=None):
     body = {"key": key, "name": name, "client": author}
     if workspace:
         body["workspace"] = workspace
+    if dir:
+        body["dir"] = dir
     request = urllib.request.Request(
         url + "/api/projects/resolve",
         data=json.dumps(body).encode("utf-8"),
@@ -400,11 +415,14 @@ def project_ids(payload=None, url=None, token=None, author=AUTHOR):
         pinned = pinned_ids(root)
         if pinned or not url:
             return pinned
-        cached = cached_ids(key, url, token)
+        dir = client_dir()
+        cached = cached_ids(key, url, token, dir)
         if cached:
             return cached
-        ids = resolve_remote(url, token, key, name, author, host_settings(author)["workspace"])
-        cache_ids(key, url, token, ids)
+        ids = resolve_remote(
+            url, token, key, name, author, host_settings(author)["workspace"], dir=dir
+        )
+        cache_ids(key, url, token, ids, dir)
         return ids
     except urllib.error.HTTPError as exc:  # fail open, but say why
         _report_refusal(exc)

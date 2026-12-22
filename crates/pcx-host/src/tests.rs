@@ -126,6 +126,7 @@ impl Module for Fake {
             data: Some(input),
             failed: false,
             meta: None,
+            images: Vec::new(),
         })
     }
 

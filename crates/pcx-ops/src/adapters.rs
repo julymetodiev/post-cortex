@@ -316,6 +316,7 @@ impl Board for HostWorld {
             .get_task(scope.request(GetTaskRequest {
                 workspace_id: workspace.to_string(),
                 task: task.to_string(),
+                ..GetTaskRequest::default()
             })?)
             .await?
             .into_inner();

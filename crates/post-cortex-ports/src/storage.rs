@@ -46,7 +46,7 @@ pub use cards::{CardStore, CardWrite};
 pub use checkpoints::{CheckpointStore, SessionCheckpoint};
 pub use dismissals::DismissalStore;
 pub use documents::{DocumentStore, DocumentWrite, LatestPage, LatestQuery};
-pub use events::{EventCursors, EventLog};
+pub use events::{EventCursors, EventLog, Follow};
 pub use freshness::{FreshnessStore, InvalidationScope, StaleEntryInfo};
 pub use messages::MessageStore;
 pub use sessions::{SessionChanges, SessionStore};

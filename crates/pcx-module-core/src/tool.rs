@@ -119,6 +119,52 @@ pub struct ToolOutput {
     /// which no selection of the data leaves out: a search, whether a
     /// reranker ordered its hits, which the cloud counts.
     pub meta: Option<Map<String, Value>>,
+    /// The images it answers beside its text and data (owner 2026-12-13;
+    /// docs/modules/agent.md): MCP's image content, an agent's image.
+    pub images: Vec<ToolImage>,
+}
+
+/// The name of RFC 4648's base64 encoding, as JSON Schema's
+/// `contentEncoding` of a bytes field and a model API's image source name
+/// it.
+pub const BASE64: &str = "base64";
+
+/// An image a tool answers (`pcx.blocks.v1.ToolImage`): a blob of a
+/// workspace, with its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ToolImage {
+    /// The workspace whose blob it is.
+    pub workspace_id: String,
+    /// The blob's SHA-256, in lowercase hex.
+    pub sha256: String,
+    /// Its media type (image/png, image/jpeg, image/webp, image/gif).
+    pub media_type: String,
+    /// Its bytes: they travel in the protocol's messages only, never in
+    /// JSON (a transcript names the blob).
+    #[serde(skip)]
+    pub data: Vec<u8>,
+}
+
+impl From<post_cortex_proto::blocks::ToolImage> for ToolImage {
+    fn from(image: post_cortex_proto::blocks::ToolImage) -> Self {
+        Self {
+            workspace_id: image.workspace_id,
+            sha256: image.sha256,
+            media_type: image.media_type,
+            data: image.data,
+        }
+    }
+}
+
+impl From<ToolImage> for post_cortex_proto::blocks::ToolImage {
+    fn from(image: ToolImage) -> Self {
+        Self {
+            workspace_id: image.workspace_id,
+            sha256: image.sha256,
+            media_type: image.media_type,
+            data: image.data,
+        }
+    }
 }
 
 impl ToolSpec {
@@ -157,6 +203,7 @@ impl ToolOutput {
             data: Some(data),
             failed: false,
             meta: None,
+            images: Vec::new(),
         }
     }
 }

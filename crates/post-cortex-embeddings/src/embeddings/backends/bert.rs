@@ -19,11 +19,12 @@ use candle_nn::VarBuilder;
 use candle_transformers::models::bert::{BertModel, Config as BertConfig};
 use hf_hub::{HFClient, split_id};
 use std::sync::Arc;
-use tokenizers::Tokenizer;
+use tokenizers::{EncodeOptions, Tokenizer};
 use tracing::{debug, info};
 
 use crate::embeddings::backend::EmbeddingBackend;
 use crate::embeddings::config::EmbeddingModelType;
+use crate::tokens;
 
 /// Maximum sequence length for BERT models (most variants cap at 512).
 const MAX_SEQ_LENGTH: usize = 512;
@@ -71,7 +72,7 @@ impl BertBackend {
             .await
             .map_err(|e| load_error(model_id, "tokenizer", e))?;
 
-        let tokenizer = Tokenizer::from_file(tokenizer_path)
+        let tokenizer = tokenizers::from_file(tokenizer_path)
             .map_err(|e| load_error(model_id, "tokenizer", e))?;
 
         let bert_config_text =
@@ -142,13 +143,15 @@ impl EmbeddingBackend for BertBackend {
         }
 
         // Tokenize
+        let options = EncodeOptions::default();
         let mut tokenized = Vec::with_capacity(texts.len());
         for text in texts {
-            let encoding = self
+            let encodings = self
                 .tokenizer
-                .encode(text.as_str(), true)
+                .encode(text, &options)
+                .wait()
                 .map_err(|e| Error::Tokenization(e.to_string()))?;
-            tokenized.push(encoding);
+            tokenized.extend(encodings);
         }
 
         let max_len = tokenized
@@ -158,31 +161,19 @@ impl EmbeddingBackend for BertBackend {
             .unwrap_or(0)
             .min(MAX_SEQ_LENGTH);
 
-        let mut input_ids = Vec::new();
-        let mut attention_mask = Vec::new();
-
-        for encoding in tokenized {
-            let ids = encoding.get_ids();
-            let mask = encoding.get_attention_mask();
-
-            let truncate_len = ids.len().min(max_len);
-            input_ids.extend_from_slice(&ids[..truncate_len]);
-            attention_mask.extend_from_slice(&mask[..truncate_len]);
-
-            if truncate_len < max_len {
-                input_ids.extend(vec![0u32; max_len - truncate_len]);
-                attention_mask.extend(vec![0u32; max_len - truncate_len]);
-            }
+        // BERT takes i64; every row is padded with zeros to the longest.
+        let mut input_ids: Vec<i64> = Vec::with_capacity(texts.len() * max_len);
+        let mut attention_mask: Vec<i64> = Vec::with_capacity(texts.len() * max_len);
+        for (row, encoding) in tokenized.iter().enumerate() {
+            let len = encoding.len().min(max_len);
+            input_ids.extend(encoding.ids().iter().take(len).map(|&id| i64::from(id)));
+            attention_mask.extend(tokens::column(encoding.attention_mask(), 1, len));
+            input_ids.resize((row + 1) * max_len, 0);
+            attention_mask.resize((row + 1) * max_len, 0);
         }
 
-        // Convert u32 → i64 for BERT compatibility. The O(n) conversion is
-        // negligible compared to BERT's O(n²) attention (~0.1ms / 512 tokens).
-        let input_ids_i64: Vec<i64> = input_ids.iter().map(|&x| x as i64).collect();
-        let attention_mask_i64: Vec<i64> = attention_mask.iter().map(|&x| x as i64).collect();
-
-        let input_tensor = Tensor::from_vec(input_ids_i64, (texts.len(), max_len), &self.device)?;
-        let mask_tensor =
-            Tensor::from_vec(attention_mask_i64, (texts.len(), max_len), &self.device)?;
+        let input_tensor = Tensor::from_vec(input_ids, (texts.len(), max_len), &self.device)?;
+        let mask_tensor = Tensor::from_vec(attention_mask, (texts.len(), max_len), &self.device)?;
 
         // Pass None for token_type_ids — XLM-R/MiniLM ignore them.
         let outputs = self.model.forward(&input_tensor, &mask_tensor, None)?;

@@ -171,7 +171,12 @@ async fn an_alert_on_the_route_is_one_task_on_the_board_until_it_resolves() {
         StatusCode::OK
     );
     let id = task["id"].as_str().unwrap();
-    let thread = call(&host, "task_get", json!({"workspace_id": ws, "task": id})).await;
+    let thread = call(
+        &host,
+        "task_get",
+        json!({"workspace_id": ws, "task": id, "full": true}),
+    )
+    .await;
     let said: Vec<&str> = thread["comments"]
         .as_array()
         .unwrap()

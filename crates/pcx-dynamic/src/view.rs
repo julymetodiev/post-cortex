@@ -8,7 +8,7 @@
 //! for that approval as an install does.
 
 use pcx_module_api::view::build::{
-    action, asking, bar, dialog, fields, multiline, node, source, stack, text,
+    ROW_ID, ROW_VERSION, action, asking, bar, dialog, fields, multiline, node, source, stack, text,
 };
 use pcx_module_api::view::{Body, Component, List, Markdown, View, component, markdown};
 use serde_json::json as value;
@@ -36,7 +36,7 @@ fn module() -> Component {
         action(
             "Add the file",
             &path("Edit"),
-            value!({ "id": "{{row.module.id}}", "revision": "{{row.version}}",
+            value!({ "id": "{{row.module.id}}", "revision": ROW_VERSION,
                      "version": "{{form.version}}", "path": "{{form.path}}",
                      "text": "{{form.text}}" }),
             Some(save),
@@ -46,7 +46,7 @@ fn module() -> Component {
         action(
             "Edit",
             &path("Edit"),
-            value!({ "id": "{{row.id}}", "revision": "{{row.revision}}",
+            value!({ "id": ROW_ID, "revision": "{{row.revision}}",
                      "version": "{{form.version}}", "path": "{{row.path}}",
                      "text": "{{form.text}}" }),
             Some(save),

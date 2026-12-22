@@ -82,6 +82,38 @@ pub enum Broken {
         /// The module that asked it, as the host names it; empty: none.
         caller: String,
     },
+    /// An edit's old text is not in the task's text.
+    EditNotFound {
+        /// The edit, counted from 1.
+        edit: usize,
+    },
+    /// An edit's old text occurs more than once in the task's text.
+    EditNotOnce {
+        /// The edit, counted from 1.
+        edit: usize,
+    },
+    /// A change gives a whole text and edits of it.
+    TextAndEdits,
+    /// The name is no comment of the task.
+    UnknownComment {
+        /// The name.
+        comment: String,
+    },
+    /// The id is no line of the task's checklist.
+    UnknownLine {
+        /// The id.
+        line: String,
+    },
+    /// Only a comment's author edits or deletes it.
+    NotTheAuthor {
+        /// Its author; empty: not known.
+        author: String,
+    },
+    /// A line is both done and undone.
+    DoneAndUndone {
+        /// Its id.
+        line: String,
+    },
 }
 
 impl fmt::Display for Broken {
@@ -132,9 +164,38 @@ impl fmt::Display for Broken {
             Self::LongKey { most } => write!(f, "a task's key is at most {most} characters"),
             Self::Ambiguous { short, tasks } => write!(
                 f,
-                "{short} begins more than one task's id ({}): name more of it",
+                "{short} begins more than one id ({}): name more of it",
                 tasks.join(", ")
             ),
+            Self::EditNotFound { edit } => write!(
+                f,
+                "edit {edit}: its old_text is not in the text (as the edits before it left it)"
+            ),
+            Self::EditNotOnce { edit } => write!(
+                f,
+                "edit {edit}: its old_text occurs more than once in the text: give more of it"
+            ),
+            Self::TextAndEdits => {
+                f.write_str("a change gives the whole text or edits of it, not both")
+            }
+            Self::UnknownComment { comment } => {
+                write!(f, "{comment} is no comment of the task")
+            }
+            Self::UnknownLine { line } => {
+                write!(f, "{line} is no line of the task's checklist")
+            }
+            Self::NotTheAuthor { author } => match author.as_str() {
+                "" => f.write_str(
+                    "only its author edits or deletes a comment, and this one names none",
+                ),
+                author => write!(
+                    f,
+                    "only {author}, who wrote the comment, edits or deletes it"
+                ),
+            },
+            Self::DoneAndUndone { line } => {
+                write!(f, "line {line} is both done and undone")
+            }
             Self::RunOfNoWorkflow { caller } => match caller.as_str() {
                 "" => f.write_str(
                     "only a workflow's run names itself on a decision, and no module asks this one",

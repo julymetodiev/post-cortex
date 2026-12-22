@@ -13,7 +13,7 @@ pub const SERVICE: &str = "pcx.board.v1.Boards";
 
 /// Each RPC of the service, its tool name, and whether only a person
 /// calls it.
-const RPCS: [(&str, &str, Visibility, Effect); 15] = [
+const RPCS: [(&str, &str, Visibility, Effect); 18] = [
     (
         "CreateBoard",
         "board_create",
@@ -32,7 +32,20 @@ const RPCS: [(&str, &str, Visibility, Effect); 15] = [
     ("MoveTask", "task_move", Visibility::Both, Effect::Write),
     ("ListTasks", "task_list", Visibility::Both, Effect::Read),
     ("GetTask", "task_get", Visibility::Both, Effect::Read),
+    ("CheckTask", "task_check", Visibility::Both, Effect::Write),
     ("AddComment", "comment", Visibility::Both, Effect::Write),
+    (
+        "UpdateComment",
+        "comment_update",
+        Visibility::Both,
+        Effect::Write,
+    ),
+    (
+        "DeleteComment",
+        "comment_delete",
+        Visibility::Both,
+        Effect::Write,
+    ),
     ("Decide", "decide", Visibility::Both, Effect::Write),
     (
         "ApproveDecision",

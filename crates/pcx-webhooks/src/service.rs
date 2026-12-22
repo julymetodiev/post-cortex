@@ -15,6 +15,7 @@ use post_cortex_proto::webhooks::{
 
 use crate::alertmanager;
 use crate::domain::{self, Refused, Status};
+use crate::groups::Groups;
 use crate::ports::{Reached, World};
 
 fn refused(rule: Refused) -> ModuleError {
@@ -43,16 +44,22 @@ pub fn checked(config: WebhooksConfig) -> Result<WebhooksConfig, ModuleError> {
     Ok(config)
 }
 
-/// The webhooks over `world`, as `config` sets them.
+/// The webhooks over `world`, as `config` sets them, each alert group
+/// handled by one request at a time (`groups`).
 pub struct Service<'a> {
     config: &'a WebhooksConfig,
     world: &'a dyn World,
+    groups: &'a Groups,
 }
 
 impl<'a> Service<'a> {
     /// The service.
-    pub fn new(config: &'a WebhooksConfig, world: &'a dyn World) -> Self {
-        Self { config, world }
+    pub fn new(config: &'a WebhooksConfig, world: &'a dyn World, groups: &'a Groups) -> Self {
+        Self {
+            config,
+            world,
+            groups,
+        }
     }
 
     /// What `request` does: its source's group added, commented or closed.
@@ -105,16 +112,13 @@ impl<'a> Service<'a> {
         if domain::heartbeat(source, hook) {
             return Ok(answer(Handled::Heartbeat, ""));
         }
+        let prefix = domain::group_prefix(&source.name, &hook.group_key);
+        // One request of a group at a time: its incident is added once.
+        let _held = self.groups.hold(&prefix).await;
         let world = self.world.of(source);
         let board = world.board(&source.board).await?;
         let layout = board.board.unwrap_or_default();
-        let prefix = domain::group_prefix(&source.name, &hook.group_key);
-        let episodes: Vec<TaskRecord> = world
-            .tasks(&source.board)
-            .await?
-            .into_iter()
-            .filter(|t| domain::of_group(t, &prefix))
-            .collect();
+        let episodes = world.tasks(&source.board, &prefix).await?;
         let open = episodes.iter().find(|t| {
             t.task
                 .as_ref()
@@ -122,7 +126,10 @@ impl<'a> Service<'a> {
         });
         match (status, open) {
             (Status::Firing, Some(task)) => {
-                world.comment(&task.id, &domain::firing_again(hook)).await?;
+                let key = domain::change_key(Status::Firing, hook);
+                world
+                    .comment(&task.id, &domain::firing_again(hook), &key)
+                    .await?;
                 Ok(answer(Handled::FiringAgain, &task.id))
             }
             (Status::Firing, None) => {
@@ -136,7 +143,6 @@ impl<'a> Service<'a> {
                 })
             }
             (Status::Resolved, Some(task)) => {
-                world.comment(&task.id, &domain::resolved(hook)).await?;
                 let handled = settle(world.as_ref(), task, &layout, &source.name, hook).await?;
                 Ok(answer(handled, &task.id))
             }
@@ -146,10 +152,12 @@ impl<'a> Service<'a> {
 }
 
 /// Record the incident of a resolved group whose task is `task` (on the
-/// board laid out as `layout`, in its session), and close the task, as its
-/// member, when the member found nothing to do. A close the board refuses
-/// leaves the task open, logged: the incident is resolved and recorded
-/// either way, so the source is not refused.
+/// board laid out as `layout`, in its session), comment its duration, and
+/// close the task, as its member, when the member found nothing to do. A
+/// resolution the task was told already (a retry, a repeat: its comment's
+/// key) changes nothing more. A close the board refuses leaves the task
+/// open, logged: the incident is resolved and recorded either way, so the
+/// source is not refused.
 async fn settle(
     world: &dyn Reached,
     task: &TaskRecord,
@@ -157,7 +165,11 @@ async fn settle(
     source: &str,
     hook: &AlertmanagerWebhook,
 ) -> Result<Handled, ModuleError> {
+    let key = domain::change_key(Status::Resolved, hook);
     let thread = world.thread(&task.id).await?;
+    if domain::said(&thread, &key) {
+        return Ok(Handled::Resolved);
+    }
     let found = domain::findings(&thread, source);
     let data = task.task.clone().unwrap_or_default();
     world
@@ -165,6 +177,9 @@ async fn settle(
             &layout.session_id,
             &domain::incident(hook, &data.title, &found),
         )
+        .await?;
+    world
+        .comment(&task.id, &domain::resolved(hook), &key)
         .await?;
     let (Some(member), true) = (
         data.assignee.as_deref(),

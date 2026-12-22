@@ -31,14 +31,18 @@ pub fn summary_request(model: &str, messages: &[ModelMessage]) -> ModelRequest {
                 .blocks
                 .iter()
                 .map(|b| match b {
+                    // A summary reads the text; the images stay with the
+                    // turns it sums up.
                     Block::ToolResult {
                         tool_use_id,
                         content,
                         is_error,
+                        ..
                     } => Block::ToolResult {
                         tool_use_id: tool_use_id.clone(),
                         content: pcx_module_api::text::clip(content, TOOL_RESULT_CHARS),
                         is_error: *is_error,
+                        images: Vec::new(),
                     },
                     other => other.clone(),
                 })
@@ -118,6 +122,7 @@ mod tests {
                 tool_use_id: "t1".into(),
                 content,
                 is_error: false,
+                images: Vec::new(),
             }],
         };
         let asked = summary_request("glm", &[result("é".repeat(5000)), result("short".into())]);

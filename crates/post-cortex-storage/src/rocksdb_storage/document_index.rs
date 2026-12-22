@@ -15,15 +15,15 @@
 
 use std::str::FromStr;
 
-use rocksdb::{DB, WriteBatch};
+use rocksdb::{DB, Direction, IteratorMode, WriteBatch};
 use uuid::Uuid;
 
 use post_cortex_core::core::document::{Document, DocumentKey, DocumentKind};
 use post_cortex_ports::error::corrupt;
 
-use crate::document_order::inverted;
+use crate::document_order::{Window, inverted};
 use crate::port_error::Result;
-use crate::rocksdb_storage::core::scan_prefix;
+use crate::rocksdb_storage::core::{prefix_read_opts, scan_prefix};
 use crate::rocksdb_storage::rows::{DOCUMENT_KEYS_V1, decode_json_marked, json_marked};
 use post_cortex_ports::storage::LatestQuery;
 
@@ -147,48 +147,110 @@ pub fn ids_under(db: &DB, prefix: &str) -> Result<Vec<Uuid>> {
     Ok(ids)
 }
 
-/// Every place `query` matches, in order, whatever its cursor: the first
-/// key's places (or the kind's order) that have every other key, and with
-/// keys the kind's unkeyed ones.
-pub fn matching(db: &DB, query: &LatestQuery<'_>) -> Result<Vec<(i64, Uuid, Uuid)>> {
-    let mut matched = keyed(db, query)?;
+/// The page `query` asks: the ids of at most its limit of the places it
+/// matches after its cursor, in order, whether more follow, and how many
+/// match in all; with keys the kind's unkeyed ones too, for memory to check.
+pub fn matching(db: &DB, query: &LatestQuery<'_>) -> Result<Window<Uuid>> {
+    let start = match query.after.as_ref() {
+        Some(c) => Some(format!(
+            "{:019}:{}",
+            inverted(c.at, &c.id.to_string())?,
+            c.id
+        )),
+        None => None,
+    };
+    // The places of each source after the cursor, at most one more than
+    // the page; with keys the kind's unkeyed ones too, for memory to check.
+    let (keyed_prefix, rest) = first_key(query);
+    let mut found = after(db, query, &keyed_prefix, rest, start.as_deref())?;
+    let mut total = count(db, query, &keyed_prefix, rest)?;
     if !query.keys.is_empty() {
-        let prefix = unkeyed_kind_prefix(query.workspace_id, query.kind);
-        for item in scan_prefix(db, prefix.as_bytes()) {
-            let (key, _) = item?;
-            let (inv, id) = place_after(&prefix, &key)?;
-            matched.push((inv, id, id));
-        }
-        matched.sort_unstable_by_key(|(inv, id, _)| (*inv, *id));
+        let unkeyed = unkeyed_kind_prefix(query.workspace_id, query.kind);
+        found.extend(after(db, query, &unkeyed, &[], start.as_deref())?);
+        found.sort_unstable();
+        total += count(db, query, &unkeyed, &[])?;
     }
-    Ok(matched)
+    let more = found.len() > query.limit;
+    found.truncate(query.limit);
+    Ok(Window {
+        page: found.into_iter().map(|(_, id)| id).collect(),
+        total,
+        more,
+    })
 }
 
-/// The places with every key of `query`, in order.
-fn keyed(db: &DB, query: &LatestQuery<'_>) -> Result<Vec<(i64, Uuid, Uuid)>> {
+/// The prefix of `query`'s first key (or of its kind's order, without
+/// keys) and its other keys.
+fn first_key<'q>(query: &'q LatestQuery<'_>) -> (String, &'q [DocumentKey]) {
     let (ws, kind) = (query.workspace_id, query.kind);
-    let (prefix, rest) = match query.keys.split_first() {
+    match query.keys.split_first() {
         Some((first, rest)) => (key_prefix(ws, kind, first), rest),
         None => (order_prefix(ws, kind), &[][..]),
-    };
-    let mut matched = Vec::new();
-    for item in scan_prefix(db, prefix.as_bytes()) {
-        let (key, _) = item?;
-        let (inv, id) = place_after(&prefix, &key)?;
-        let place = format!("{inv:019}:{id}");
-        let mut has_all = true;
-        for other in rest {
-            let other_key = format!("{}{place}", key_prefix(ws, kind, other));
-            if db.get_pinned(other_key.as_bytes())?.is_none() {
-                has_all = false;
-                break;
-            }
-        }
-        if has_all {
-            matched.push((inv, id, id));
+    }
+}
+
+/// Whether the document at `place` has every one of `rest`.
+fn has_all(db: &DB, query: &LatestQuery<'_>, rest: &[DocumentKey], place: &str) -> Result<bool> {
+    for other in rest {
+        let other_key = format!(
+            "{}{place}",
+            key_prefix(query.workspace_id, query.kind, other)
+        );
+        if db.get_pinned(other_key.as_bytes())?.is_none() {
+            return Ok(false);
         }
     }
-    Ok(matched)
+    Ok(true)
+}
+
+/// At most one more than `query`'s limit of the places under `prefix` with
+/// every one of `rest`, after `start` (none: from the first), in order: read
+/// from the cursor on, not from the first (owner 2026-12-21: every page read
+/// every place before it).
+fn after(
+    db: &DB,
+    query: &LatestQuery<'_>,
+    prefix: &str,
+    rest: &[DocumentKey],
+    start: Option<&str>,
+) -> Result<Vec<((i64, Uuid), Uuid)>> {
+    let seek = [prefix, start.unwrap_or_default()].concat();
+    let mut found = Vec::new();
+    for item in db.iterator_opt(
+        IteratorMode::From(seek.as_bytes(), Direction::Forward),
+        prefix_read_opts(prefix.as_bytes()),
+    ) {
+        if found.len() > query.limit {
+            break;
+        }
+        let (key, _) = item?;
+        if start.is_some() && *key == *seek.as_bytes() {
+            continue;
+        }
+        let (inv, id) = place_after(prefix, &key)?;
+        if has_all(db, query, rest, &format!("{inv:019}:{id}"))? {
+            found.push(((inv, id), id));
+        }
+    }
+    Ok(found)
+}
+
+/// How many places under `prefix` have every one of `rest`: the keys
+/// counted, a place read only to check another key.
+fn count(db: &DB, query: &LatestQuery<'_>, prefix: &str, rest: &[DocumentKey]) -> Result<usize> {
+    let mut counted = 0;
+    for item in scan_prefix(db, prefix.as_bytes()) {
+        let (key, _) = item?;
+        if rest.is_empty() {
+            counted += 1;
+            continue;
+        }
+        let (inv, id) = place_after(prefix, &key)?;
+        if has_all(db, query, rest, &format!("{inv:019}:{id}"))? {
+            counted += 1;
+        }
+    }
+    Ok(counted)
 }
 
 /// Data version 4: every document already stored gets its place in its

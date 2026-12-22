@@ -53,12 +53,17 @@ fn tokens(text: &str) -> u64 {
     u64::try_from(text.chars().count()).map_or(u64::MAX, |n| n.div_ceil(4))
 }
 
+/// About how many tokens an image is to a model (docs/modules/agent.md).
+pub const IMAGE_TOKENS: u64 = 1_600;
+
 fn block_tokens(block: &Block) -> u64 {
     match block {
         Block::Text { text } | Block::Summary { text } => tokens(text),
         Block::Thinking { text, .. } => tokens(text),
         Block::ToolUse { name, input, .. } => tokens(name) + tokens(&input.to_string()),
-        Block::ToolResult { content, .. } => tokens(content),
+        Block::ToolResult {
+            content, images, ..
+        } => tokens(content) + IMAGE_TOKENS * images.len() as u64,
         // Never sent to a model.
         Block::End { .. } => 0,
     }

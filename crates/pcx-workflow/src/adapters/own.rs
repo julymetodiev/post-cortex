@@ -89,10 +89,11 @@ impl Documents for OwnDocuments {
         expected: u64,
         data: prost_types::Any,
         text: &str,
+        author: Option<&str>,
     ) -> Result<PutDocumentResponse, ModuleError> {
         let scope = self.scope();
         HostDocuments::new(self.channel.clone(), &scope, &self.workspace)
-            .put(kind, id, expected, data, text)
+            .put(kind, id, expected, data, text, author)
             .await
     }
 

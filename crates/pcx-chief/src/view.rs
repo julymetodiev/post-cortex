@@ -6,7 +6,7 @@
 //! form; its conversations, each one's detail its actions, each action's
 //! its whole input.
 
-use pcx_module_api::view::build::{bar, column, fields, node, settings, source, stack};
+use pcx_module_api::view::build::{ROW_ID, bar, column, fields, node, settings, source, stack};
 use pcx_module_api::view::{Body, Chat, Format, List, Table, View, component};
 use serde_json::json as value;
 
@@ -29,7 +29,7 @@ pub fn views() -> Vec<View> {
     let input = fields(
         source(
             &path("GetAction"),
-            value!({ "id": "{{row.id}}" }),
+            value!({ "id": ROW_ID }),
             "/action/input",
         ),
         Vec::new(),
@@ -37,7 +37,7 @@ pub fn views() -> Vec<View> {
     let actions = node(component::Kind::Table(Box::new(Table {
         source: Some(source(
             &path("ListActions"),
-            value!({ "conversation_id": "{{row.id}}" }),
+            value!({ "conversation_id": ROW_ID }),
             "/actions",
         )),
         columns: vec![

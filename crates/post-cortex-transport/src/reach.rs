@@ -39,8 +39,9 @@ use uuid::Uuid;
 
 use crate::classify;
 
-/// The most bytes of a call's first message read to know what it reaches.
-const MAX_FIRST_MESSAGE: usize = 8 * 1024 * 1024;
+/// The most bytes of a call's first message read to know what it reaches:
+/// an `AttachBlob` is one message of a whole file.
+const MAX_FIRST_MESSAGE: usize = post_cortex_core::core::blob::MAX_ATTACH_REQUEST_BYTES;
 
 /// A memory service `S` that refuses a call outside its reach.
 #[derive(Clone)]

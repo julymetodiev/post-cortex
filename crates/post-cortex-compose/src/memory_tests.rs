@@ -32,9 +32,8 @@ pub async fn rocksdb_memory(
     .await
 }
 
-/// [`rocksdb_memory`] keeping its blobs in `blobs`. Its one caller is the
-/// dynamic stack's test, which is built on macOS only.
-#[cfg(target_os = "macos")]
+/// [`rocksdb_memory`] keeping its blobs in `blobs`: the daemon's attachment
+/// tests and the dynamic stack's test (built on macOS only).
 pub async fn rocksdb_memory_with_blobs(
     dir: &tempfile::TempDir,
     blobs: std::sync::Arc<dyn post_cortex_ports::BlobStore>,

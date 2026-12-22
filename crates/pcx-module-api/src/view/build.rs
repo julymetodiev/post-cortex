@@ -11,6 +11,14 @@ use crate::view::{
     Action, Column, Component, Direction, Fields, Form, Format, Source, Stack, component,
 };
 
+/// The id of the row an action or a source is on (`{{row.*}}`, the row a
+/// list, lanes or a detail picked), as a request names it.
+pub const ROW_ID: &str = "{{row.id}}";
+
+/// The version of the row an action is on: a change names the version
+/// read.
+pub const ROW_VERSION: &str = "{{row.version}}";
+
 /// A component of `kind`.
 #[must_use]
 pub fn node(kind: component::Kind) -> Component {

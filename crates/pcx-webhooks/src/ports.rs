@@ -24,11 +24,12 @@ pub trait Board: Send + Sync {
     /// The board refused or failed.
     async fn add(&self, task: AddTaskRequest) -> Result<TaskRecord, ModuleError>;
 
-    /// The tasks of board `board`.
+    /// The tasks of board `board` whose key starts with `key_prefix` (an
+    /// alert group's incidents).
     ///
     /// # Errors
     /// The board failed.
-    async fn tasks(&self, board: &str) -> Result<Vec<TaskRecord>, ModuleError>;
+    async fn tasks(&self, board: &str, key_prefix: &str) -> Result<Vec<TaskRecord>, ModuleError>;
 
     /// Board `board`, every column with its stage.
     ///
@@ -42,11 +43,12 @@ pub trait Board: Send + Sync {
     /// No such task; the board failed.
     async fn thread(&self, task: &str) -> Result<Thread, ModuleError>;
 
-    /// Comment `text` on task `task`.
+    /// Comment `text` on task `task` with `key`: none when the task has a
+    /// comment of that key already.
     ///
     /// # Errors
     /// The board refused or failed.
-    async fn comment(&self, task: &str, text: &str) -> Result<(), ModuleError>;
+    async fn comment(&self, task: &str, text: &str, key: &str) -> Result<(), ModuleError>;
 
     /// Move task `task` from its version `version` to the end of `column`,
     /// as `member` (the task's assignee, whose finding the move carries

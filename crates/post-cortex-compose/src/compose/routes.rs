@@ -16,7 +16,6 @@ use pcx_module_api::agent::TurnsService;
 use post_cortex_memory::Memory;
 use post_cortex_proto::agent::agent_server::AgentServer;
 use post_cortex_proto::module::host_server::HostServer;
-use post_cortex_proto::pb::blobs_server::BlobsServer;
 use post_cortex_proto::pb::post_cortex_server::PostCortexServer;
 use post_cortex_proto::views::views_server::ViewsServer;
 use post_cortex_transport::agent::AgentService;
@@ -99,7 +98,7 @@ pub fn grpc_routes(
                 check.clone(),
             ))
             .add_service(InterceptedService::new(
-                Reached::new(BlobsServer::new(service), Arc::clone(&reached)),
+                Reached::new(service.into_blobs_server(), Arc::clone(&reached)),
                 check.clone(),
             ))
             .add_service(HostServer::with_interceptor(invoke, check.clone()))
@@ -121,7 +120,7 @@ pub fn grpc_routes(
                 check,
             ))
             .add_service(InterceptedService::new(
-                Reached::new(BlobsServer::new(service), Arc::clone(&reached)),
+                Reached::new(service.into_blobs_server(), Arc::clone(&reached)),
                 check,
             ))
             .add_service(HostServer::with_interceptor(invoke, check))

@@ -474,7 +474,8 @@ as documents in memory; it needs no grants of its own (it reaches memory and
 ```toml
 [[builtins]]
 id = "board"               # board_create, board_list, task_add, task_update, task_move,
-                           # task_list, comment, decide, approve_decision (a person only)
+                           # task_list, task_get, task_check, comment, decide,
+                           # approve_decision (a person only)
 ```
 
 `board_create` gives a board its own session in the workspace, where every
@@ -802,7 +803,12 @@ curl -X POST http://127.0.0.1:3737/api/projects/resolve \
 ```
 
 `key`: 1 to 512 printable characters, no whitespace; `name` and `workspace`:
-1 to 200 characters. Invalid input is 400.
+1 to 200 characters; `dir` (optional): the client's project directory, at most
+4096 characters. Invalid input is 400. A `dir` is bound to the key's workspace and
+session by its key `dir:<first 16 hex of its SHA-256>` (the path itself is not
+kept), taken from another workspace that had it; an MCP call from that directory
+(`/mcp?project=<dir>`) of a module's tool that names no workspace works there
+(docs/host.md, a tool's workspace). REST only: MCP `session` and gRPC take no `dir`.
 
 ## Project and user cards
 
@@ -916,10 +922,11 @@ stopped. A running daemon serves the same archive format over gRPC:
   `settings.cards_newer` is `pcx import --cards-newer` (below).
   Archives up to 1 GiB.
 
-What an archive holds (format 1.10.0, `schemas/export/v1.10.0.json`; 1.8.0 added each
+What an archive holds (format 1.11.0, `schemas/export/v1.11.0.json`; 1.8.0 added each
 workspace's slug, which an import keeps unless another workspace has it; 1.9.0 whether a
 workspace allows the remote reranker, off in older archives; 1.10.0 the user card of each
-person, scope `{"person": <user id>}`, which a full export carries), the same from
+person, scope `{"person": <user id>}`, which a full export carries; 1.11.0 the images an
+agent's tool result named, each as its blob, never its bytes), the same from
 either backend. The metadata records the embedding model and dimension of the vectors
 (`embedding_model`, new in 1.4.1); an import into a store of another model is refused before
 anything is written (gRPC `FAILED_PRECONDITION`), and a preview lists it under `warnings`

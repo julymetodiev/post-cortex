@@ -56,7 +56,7 @@ macro_rules! conformance_suite {
             messages: append_assigns_positions_and_skips_known_turns, retention_deletes_old_messages_and_keeps_positions, deleting_the_session_deletes_its_stream, stats_and_pages_read_the_stream_and_skip_expired_heads, messages_are_deleted_without_reusing_positions, an_agents_turn_keeps_its_parent_and_blocks;
             message_stats: stats_of_many_streams_keep_their_authors;
             cards: versions_and_conflicts, one_of_two_racing_writers_wins, deleting_the_workspace_deletes_its_card;
-            documents: versions_and_conflicts, another_kind_is_a_conflict, one_of_two_racing_writers_wins, latest_documents_by_workspace_and_kind, delete_removes_every_version, deleting_the_workspace_deletes_its_documents, restore_keeps_the_versions, pages_by_kind_and_key_newest_first, unkeyed_documents_are_listed_until_keyed;
+            documents: versions_and_conflicts, another_kind_is_a_conflict, one_of_two_racing_writers_wins, latest_documents_by_workspace_and_kind, delete_removes_every_version, deleting_the_workspace_deletes_its_documents, restore_keeps_the_versions, pages_by_kind_and_key_newest_first, unkeyed_documents_are_listed_until_keyed, pages_of_one_time_hold_only_their_latest_versions;
             dismissals: dismissals_are_per_workspace;
             events: positions_are_ordered_by_name_and_never_reused, racing_appends_get_distinct_positions, old_events_are_dropped, cursors_only_move_forward;
             graph: a_record_save_writes_what_the_records_name, a_whole_graph_save_replaces_the_stored_graph, a_save_drops_what_the_snapshot_lost, vectorized_ids_follow_the_changes;

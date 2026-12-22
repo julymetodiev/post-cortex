@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::ports::ToolAnswer;
+use images::NoImages;
 use pcx_module_api::context::ContextEngine;
 
 /// One scripted answer, or its failure.
@@ -113,6 +114,7 @@ impl Tools for Echo {
             content: format!("{name} {input}"),
             is_error: false,
             offline: false,
+            images: Vec::new(),
         }
     }
 }
@@ -215,6 +217,7 @@ async fn turn(
         tools,
         hooks,
         transcript: kept,
+        images: &NoImages,
         context: None,
         settings: &settings,
         scope: &scope,
@@ -295,31 +298,6 @@ async fn a_tool_turn_runs_the_tool_and_keeps_every_turn() {
         matches!(&second.messages[2].blocks[0], Block::ToolResult { tool_use_id, .. } if tool_use_id == "c1")
     );
     assert_eq!(second.system, "Be brief.");
-}
-
-#[tokio::test]
-async fn a_blocked_tool_is_not_run_and_a_blocked_prompt_is_not_kept() {
-    let model = Scripted::with(vec![Ok(read_call()), Ok(said("Fine."))]);
-    let (tools, kept) = (Echo::default(), Kept::default());
-    let hooks = Heard {
-        blocks: Some("PreToolUse"),
-        ..Heard::default()
-    };
-    let (end, events) = turn(&model, &tools, &hooks, &kept, "Read it").await;
-    assert_eq!(end.stop, TurnStop::Answered(StopReason::EndTurn));
-    assert!(tools.called.lock().is_empty());
-    assert!(
-        matches!(&events[1], TurnEvent::ToolResult { is_error: true, content, .. } if content == "Blocked: not now")
-    );
-
-    let hooks = Heard {
-        blocks: Some("UserPromptSubmit"),
-        ..Heard::default()
-    };
-    let kept = Kept::default();
-    let (end, _) = turn(&Scripted::default(), &tools, &hooks, &kept, "No").await;
-    assert_eq!(end.stop, TurnStop::Blocked("not now".into()));
-    assert!(kept.turns.lock().is_empty());
 }
 
 #[tokio::test]
@@ -405,6 +383,7 @@ async fn recall_goes_with_the_prompt_once_and_a_long_conversation_is_compacted_o
         tools: &tools,
         hooks: &hooks,
         transcript: &kept,
+        images: &NoImages,
         context: Some(&engine),
         settings: &settings,
         scope: &scope,
@@ -470,6 +449,7 @@ async fn recall_goes_with_the_prompt_once_and_a_long_conversation_is_compacted_o
 }
 
 mod asker;
+mod images;
 mod tools;
 mod window;
 

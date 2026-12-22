@@ -40,8 +40,9 @@ const TEAM: &str = "team";
 /// The tool a model answers through.
 const ANSWER_TOOL: &str = "answer";
 
-/// The most tokens a `model` block's answer may take.
-const MAX_ANSWER_TOKENS: u32 = 8_192;
+/// The most tokens a `model` block's answer may take, the model's reasoning
+/// included: what a model writes within an attempt's ten minutes.
+const MAX_ANSWER_TOKENS: u32 = 32_768;
 
 /// The deadline of the module's own calls (a blob, a session).
 const OWN_DEADLINE: Duration = Duration::from_secs(60);
@@ -260,7 +261,7 @@ impl Models for Host {
             max_tokens: MAX_ANSWER_TOKENS,
             tool_choice: ToolChoice::Tool(ANSWER_TOOL.to_string()),
         };
-        let (blocks, usage, _) = provider
+        let (blocks, usage, stop) = provider
             .generate(scope, request)
             .await
             .map_err(failed)?
@@ -274,6 +275,8 @@ impl Models for Host {
         Ok(Answer {
             answer,
             tokens: usage.input + usage.output + usage.cache_read + usage.cache_write,
+            written: usage.output,
+            stop,
         })
     }
 }
@@ -415,6 +418,8 @@ impl Blobs for Host {
                 } else {
                     String::new()
                 },
+                // A step's output is declared, not named.
+                name: String::new(),
                 data: data.to_vec(),
                 media_type: if i == 0 {
                     PROTOBUF.to_string()

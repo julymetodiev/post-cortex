@@ -80,6 +80,8 @@ impl SurrealDBStorage {
         storage.vector_dimension = vector_dimension;
         crate::surrealdb_storage::schema::initialize(&storage.db()).await?;
         crate::surrealdb_storage::migrate::migrate(&storage.db(), &storage.name).await?;
+        crate::surrealdb_storage::page_indexes::report_page_indexes(&storage.db(), &storage.name)
+            .await;
         info!("SurrealDBStorage: Remote instance initialized successfully");
         Ok(storage)
     }

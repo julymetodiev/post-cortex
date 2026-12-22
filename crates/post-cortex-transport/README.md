@@ -13,7 +13,7 @@ parsers live in `post_cortex_memory::tools`.
 
 ```rust,ignore
 let host = Arc::new(Host::start(vec![Arc::new(MemoryModule::new(memory)?)], &config).await?);
-let service = post_cortex_transport::mcp::McpService::new(host, INSTRUCTIONS);
+let service = post_cortex_transport::mcp::McpService::new(host, memory, INSTRUCTIONS);
 ```
 
 License: MIT.

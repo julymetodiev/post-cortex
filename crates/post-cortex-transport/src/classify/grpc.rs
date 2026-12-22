@@ -4,7 +4,7 @@
 //! gRPC calls of `pcx.v1.PostCortex`, `pcx.v1.Blobs` and
 //! `pcx.views.v1.Views`, read
 //! through their descriptor sets into the JSON form of the message (proto
-//! field names, defaults left out).
+//! field names; a request's defaults left out, an answer's kept).
 
 use std::sync::OnceLock;
 
@@ -95,10 +95,13 @@ fn without_any(message: &mut DynamicMessage) {
 }
 
 /// `message` in its JSON form, with the proto field names.
-fn to_json(message: &DynamicMessage) -> Result<Value, ClassifyError> {
+/// `defaults`: with the fields left at their default too, as an answer's
+/// counts are read (proto3 leaves a count of 0 off the wire).
+fn to_json(message: &DynamicMessage, defaults: bool) -> Result<Value, ClassifyError> {
     let options = SerializeOptions::new()
         .use_proto_field_name(true)
-        .stringify_64_bit_integers(false);
+        .stringify_64_bit_integers(false)
+        .skip_default_fields(!defaults);
     message
         .serialize_with_options(serde_json::value::Serializer, &options)
         .map_err(|e| ClassifyError::Malformed(e.to_string()))
@@ -112,7 +115,7 @@ fn to_json(message: &DynamicMessage) -> Result<Value, ClassifyError> {
 /// no id.
 pub fn grpc(path: &str, message: &[u8]) -> Result<Classified, ClassifyError> {
     let (operation, input, _) = method(path)?;
-    of_json(operation, &to_json(&decode(input, message)?)?)
+    of_json(operation, &to_json(&decode(input, message)?, false)?)
 }
 
 /// Whether the RPC `path` is an operation that changes memory (a write or
@@ -134,7 +137,7 @@ pub fn changes(path: &str) -> bool {
 /// a count.
 pub fn answer_count(path: &str, message: &[u8], field: &str) -> Result<i64, ClassifyError> {
     let (_, _, output) = method(path)?;
-    json::answer_count(&to_json(&decode(output, message)?)?, field)
+    json::answer_count(&to_json(&decode(output, message)?, true)?, field)
 }
 
 /// The flag in `field` of the answer `message` of `path` (false when the

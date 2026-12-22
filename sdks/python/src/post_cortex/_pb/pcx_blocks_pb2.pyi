@@ -8,9 +8,11 @@ answer carry them). A package of its own, so a client of memory never
 carries the module protocol (docs/modules/dynamic.md, `foreign_modules`).
 """
 
+from collections import abc as _abc
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
 from google.protobuf import struct_pb2 as _struct_pb2
+from google.protobuf.internal import containers as _containers
 import builtins as _builtins
 import sys
 import typing as _typing
@@ -175,23 +177,71 @@ class ToolResultBlock(_message.Message):
     TOOL_USE_ID_FIELD_NUMBER: _builtins.int
     CONTENT_FIELD_NUMBER: _builtins.int
     IS_ERROR_FIELD_NUMBER: _builtins.int
+    IMAGES_FIELD_NUMBER: _builtins.int
     tool_use_id: _builtins.str
     """The call it answers."""
     content: _builtins.str
     """Its text."""
     is_error: _builtins.bool
     """Whether the tool failed."""
+    @_builtins.property
+    def images(self) -> _containers.RepeatedCompositeFieldContainer[Global___ToolImage]:
+        """The images it answers beside its text (owner 2026-12-13: an agent sees
+        the images attached to a task); a transcript keeps them without their
+        bytes, a model's request with them (docs/modules/agent.md).
+        """
+
     def __init__(
         self,
         *,
         tool_use_id: _builtins.str = ...,
         content: _builtins.str = ...,
         is_error: _builtins.bool = ...,
+        images: _abc.Iterable[Global___ToolImage] | None = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["content", b"content", "is_error", b"is_error", "tool_use_id", b"tool_use_id"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["content", b"content", "images", b"images", "is_error", b"is_error", "tool_use_id", b"tool_use_id"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
 Global___ToolResultBlock: _TypeAlias = ToolResultBlock  # noqa: Y015
+
+@_typing.final
+class ToolImage(_message.Message):
+    """An image a tool answers: a blob of a workspace. A tool's answer that
+    holds one (a field of this type anywhere in it) gives it to an agent as
+    an image, not as text (pcx_module_core::RpcTool).
+    """
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    WORKSPACE_ID_FIELD_NUMBER: _builtins.int
+    SHA256_FIELD_NUMBER: _builtins.int
+    MEDIA_TYPE_FIELD_NUMBER: _builtins.int
+    DATA_FIELD_NUMBER: _builtins.int
+    workspace_id: _builtins.str
+    """The workspace whose blob it is."""
+    sha256: _builtins.str
+    """The blob's SHA-256, in lowercase hex."""
+    media_type: _builtins.str
+    """Its media type: image/png, image/jpeg, image/webp or image/gif."""
+    data: _builtins.bytes
+    """Its bytes: in a tool's answer and a model's request; empty in a
+    transcript, which names the blob only.
+    """
+    def __init__(
+        self,
+        *,
+        workspace_id: _builtins.str = ...,
+        sha256: _builtins.str = ...,
+        media_type: _builtins.str = ...,
+        data: _builtins.bytes = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["data", b"data", "media_type", b"media_type", "sha256", b"sha256", "workspace_id", b"workspace_id"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ToolImage: _TypeAlias = ToolImage  # noqa: Y015

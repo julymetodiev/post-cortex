@@ -18,6 +18,7 @@ use std::time::Duration;
 pub use board::{ADD_TASK, DECIDE, GET_TASK, approved, declined};
 use pcx_expr::Value as Expr;
 use pcx_expr::schema::Field;
+use pcx_module_api::model::StopReason;
 use pcx_module_api::{Effect, ModuleError, ModuleErrorKind, Scope};
 use post_cortex_proto::module::BusEvent;
 use post_cortex_proto::workflow::block::Kind;
@@ -173,7 +174,7 @@ impl Actor {
                             Some(answer) => read(output, &answer),
                             None => Ended::Failed(failure(
                                 kinds::ANSWER,
-                                "the model gave no answer through its tool",
+                                &unanswered(answer.stop, answer.written),
                             )),
                         }
                     }
@@ -395,6 +396,17 @@ impl Actor {
     }
 }
 
+/// Why a model gave no answer through its tool: how it stopped, after the
+/// `written` tokens it wrote.
+fn unanswered(stop: StopReason, written: u64) -> String {
+    let how = match stop {
+        StopReason::MaxTokens => "it was cut at the most tokens an answer may take",
+        StopReason::EndTurn => "it ended its turn without calling the tool",
+        StopReason::ToolUse => "it called another tool",
+    };
+    format!("the model gave no answer through its tool: {how} ({written} tokens written)")
+}
+
 /// `answer` read by `output`: its fields, or why it does not fit.
 fn read(output: &[Field], answer: &serde_json::Value) -> Ended {
     match pcx_expr::schema::read_answer(output, answer) {
@@ -426,3 +438,6 @@ pub fn block<'a>(graph: Option<&'a Graph>, id: &str) -> Option<&'a Block> {
         }
     })
 }
+
+#[cfg(test)]
+mod tests;

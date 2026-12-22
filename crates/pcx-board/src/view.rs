@@ -9,7 +9,9 @@
 //! The approvals: the workspace's decisions that wait for a person, and
 //! those approved, to approve or revoke.
 
-use pcx_module_api::view::build::{action, asking, bar, dialog, lines, node, source, stack, text};
+use pcx_module_api::view::build::{
+    ROW_ID, ROW_VERSION, action, asking, bar, dialog, lines, node, source, stack, text,
+};
 use pcx_module_api::view::{Action, Body, Card, Component, Lanes, List, View, component};
 use serde_json::{Value, json as value};
 
@@ -65,26 +67,20 @@ fn board() -> Component {
         action(
             "Add the task",
             &path("AddTask"),
-            value!({ "board": "{{row.id}}", "title": "{{form.title}}", "text": "{{form.text}}",
+            value!({ "board": ROW_ID, "title": "{{form.title}}", "text": "{{form.text}}",
                      "column": "{{form.column}}", "parent": "{{form.parent}}",
                      "assignee": "{{form.assignee}}", "depends_on": "{{form.depends_on}}",
                      "labels": "{{form.labels}}", "priority": "{{form.priority}}" }),
             None,
         ),
     );
-    let tasks = |pointer: &str| {
-        source(
-            &path("ListTasks"),
-            value!({ "board": "{{row.id}}" }),
-            pointer,
-        )
-    };
+    let tasks = |pointer: &str| source(&path("ListTasks"), value!({ "board": ROW_ID }), pointer);
     let lanes = node(component::Kind::Lanes(Box::new(Lanes {
         source: Some(tasks("/tasks")),
         lane_field: "task.column".to_string(),
         lanes: Some(source(
             &path("ListBoards"),
-            value!({ "board": "{{row.id}}" }),
+            value!({ "board": ROW_ID }),
             "/boards/0/board/columns",
         )),
         title_field: "task.title".to_string(),
@@ -110,7 +106,7 @@ fn board() -> Component {
         r#move: Some(action(
             "Move",
             &path("MoveTask"),
-            value!({ "task": "{{row.id}}", "version": "{{row.version}}",
+            value!({ "task": ROW_ID, "version": ROW_VERSION,
                      "column": "{{drop.lane}}", "before": "{{drop.before}}",
                      "parent": "{{drop.group}}" }),
             None,

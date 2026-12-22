@@ -103,6 +103,7 @@ impl Board for HostPorts {
             .get_task(scope.request(GetTaskRequest {
                 workspace_id: workspace.to_string(),
                 task: decision.data.task.clone(),
+                ..GetTaskRequest::default()
             })?)
             .await?
             .into_inner();

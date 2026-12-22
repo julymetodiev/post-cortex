@@ -1,6 +1,6 @@
 [package]
 name = "post-cortex-daemon"
-version = "0.7.12"
+version = "0.7.28"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ documentation = "https://docs.rs/post-cortex-daemon"
 
 [dependencies]
 # The release version (its version is the release's, bumped with it).
-pcx-release = { version = "0.7.12", path = "../pcx-release" }
+pcx-release = { version = "0.7.28", path = "../pcx-release" }
 pcx-module-api.workspace = true
 tokio.workspace = true
 # The modules' processes (src/bin/pcx-<module>.rs).

@@ -1,17 +1,21 @@
 // Copyright (c) 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
-//! The `pcx.v1.Blobs` gRPC service of memory (W24): an image's bytes in,
-//! in chunks, and what it is out; a blob's bytes out in chunks. The call's
+//! The `pcx.v1.Blobs` gRPC service of memory (W24): a file's bytes in, in
+//! chunks, and what it is out; a blob's bytes out in chunks. The call's
 //! workspace is its scope's, else the one the request names.
 
 use std::pin::Pin;
 
 use futures::{Stream, StreamExt};
 use pcx_module_api::Scope;
-use post_cortex_core::core::blob::MAX_BLOB_BYTES;
+use post_cortex_core::core::blob::{MAX_ATTACH_REQUEST_BYTES, MAX_BLOB_BYTES};
+use post_cortex_proto::pb::attach_blob_request::Content;
 use post_cortex_proto::pb::blobs_server::{Blobs, BlobsServer};
-use post_cortex_proto::pb::{BlobChunk, BlobInfo, BlobRequest, PutBlobChunk};
+use post_cortex_proto::pb::{
+    AttachBlobRequest, AttachedBlob, BlobChunk, BlobInfo, BlobPart, BlobRequest, PutBlobChunk,
+    ReadBlobRequest,
+};
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::memory::PcxGrpcService;
@@ -23,9 +27,11 @@ const CHUNK_BYTES: usize = 256 * 1024;
 pub type BlobStream = Pin<Box<dyn Stream<Item = Result<BlobChunk, Status>> + Send>>;
 
 impl PcxGrpcService {
-    /// The tonic server of its `pcx.v1.Blobs` service.
+    /// The tonic server of its `pcx.v1.Blobs` service: an `AttachBlob`
+    /// carries a file of memory's limit in one message (tonic reads at most
+    /// 4 MiB unless told; `PutBlob` streams chunks of 256 KiB).
     pub fn into_blobs_server(self) -> BlobsServer<Self> {
-        BlobsServer::new(self)
+        BlobsServer::new(self).max_decoding_message_size(MAX_ATTACH_REQUEST_BYTES)
     }
 }
 
@@ -39,11 +45,13 @@ impl Blobs for PcxGrpcService {
         let mut chunks = request.into_inner();
         let mut named = None;
         let mut declared = None;
+        let mut name = None;
         let mut bytes = Vec::new();
         while let Some(chunk) = chunks.next().await {
             let chunk = chunk?;
             named.get_or_insert(chunk.workspace_id);
             declared.get_or_insert(chunk.media_type);
+            name.get_or_insert(chunk.name);
             // One byte over the limit is enough for the capability to refuse.
             if bytes.len() <= MAX_BLOB_BYTES {
                 bytes.extend_from_slice(&chunk.data);
@@ -55,6 +63,7 @@ impl Blobs for PcxGrpcService {
             &workspace,
             bytes,
             declared.as_deref().unwrap_or_default(),
+            name.as_deref().unwrap_or_default(),
         )
         .await
         .map(Response::new)
@@ -90,6 +99,45 @@ impl Blobs for PcxGrpcService {
         let req = request.into_inner();
         let workspace = scope.workspace(&req.workspace_id)?;
         crate::blobs::stat(self.memory(), &workspace, &req.sha256)
+            .await
+            .map(Response::new)
+    }
+
+    async fn read_blob(
+        &self,
+        request: Request<ReadBlobRequest>,
+    ) -> Result<Response<BlobPart>, Status> {
+        let scope = Scope::of(&request)?;
+        let req = request.into_inner();
+        let workspace = scope.workspace(&req.workspace_id)?;
+        crate::blobs::read(
+            self.memory(),
+            &workspace,
+            &req.sha256,
+            req.offset,
+            req.limit,
+        )
+        .await
+        .map(Response::new)
+    }
+
+    async fn attach_blob(
+        &self,
+        request: Request<AttachBlobRequest>,
+    ) -> Result<Response<AttachedBlob>, Status> {
+        let scope = Scope::of(&request)?;
+        let req = request.into_inner();
+        let workspace = scope.workspace(&req.workspace_id)?;
+        let bytes = match req.content {
+            Some(Content::Text(text)) => text.into_bytes(),
+            Some(Content::Data(data)) => data,
+            None => {
+                return Err(Status::invalid_argument(
+                    "an attachment needs its text or its data",
+                ));
+            }
+        };
+        crate::blobs::attach(self.memory(), &workspace, &req.name, bytes)
             .await
             .map(Response::new)
     }

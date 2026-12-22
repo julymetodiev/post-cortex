@@ -9,17 +9,18 @@ use pcx_documents::{HostDocuments, Item};
 use pcx_module_api::Scope;
 use post_cortex_proto::board::boards_server::Boards;
 use post_cortex_proto::board::{
-    AddCommentRequest, AddTaskRequest, BoardList, BoardRecord, CommentRecord, CreateBoardRequest,
-    DecideRequest, DecisionEntry, DecisionList, DecisionRecord, DecisionRequest, GetTaskRequest,
-    ListBoardsRequest, ListDecisionsRequest, ListTasksRequest, MoveTaskRequest, Plan, TaskList,
-    TaskRecord, Thread, UpdateBoardRequest, UpdateTaskRequest, WithdrawDecisionRequest,
+    AddCommentRequest, AddTaskRequest, BoardList, BoardRecord, CheckTaskRequest, CommentRecord,
+    CreateBoardRequest, DecideRequest, DecisionEntry, DecisionList, DecisionRecord,
+    DecisionRequest, DeleteCommentRequest, DeletedComment, GetTaskRequest, ListBoardsRequest,
+    ListDecisionsRequest, ListTasksRequest, MoveTaskRequest, Plan, TaskList, TaskRecord, Thread,
+    UpdateBoardRequest, UpdateCommentRequest, UpdateTaskRequest, WithdrawDecisionRequest,
 };
 use tonic::{Request, Response, Status};
 
 use crate::adapters::HostPorts;
-use crate::domain::{Board, Comment, Decision, DecisionRules, Verdict};
+use crate::domain::{Board, Decision, DecisionRules, Said, Verdict};
 use crate::module::{self, Shared};
-use crate::service::{self, Entry, Placed, Service};
+use crate::service::{self, Entry, Placed, Remark, Service, Whole};
 
 /// The board's RPCs over the running module.
 pub struct Handlers {
@@ -58,6 +59,22 @@ impl Handlers {
     }
 }
 
+/// The board service over a call's documents and ports, as its author.
+fn serve<'a>(
+    docs: &'a HostDocuments<'_>,
+    ports: &'a HostPorts<'_>,
+    scope: &'a Scope,
+) -> Service<'a> {
+    Service::new(
+        docs,
+        ports,
+        ports,
+        ports,
+        scope.author.as_deref(),
+        scope.role,
+    )
+}
+
 fn board(item: Item<Board>) -> BoardRecord {
     BoardRecord {
         id: item.document.id,
@@ -82,16 +99,26 @@ fn task(placed: Placed) -> TaskRecord {
         comments: placed.comments,
         held_by: placed.held_by,
         existing: false,
+        comments_since_text: placed.comments_since_text,
+        checklist: placed.checklist,
+        text_size: placed.text_size,
+        edits_applied: placed.edits_applied,
     }
 }
 
-fn comment(item: Item<Comment>) -> CommentRecord {
+fn comment(remark: Remark) -> CommentRecord {
+    let item = remark.comment;
     CommentRecord {
         id: item.document.id,
         comment: Some(item.data),
         text: item.document.text,
         updated_at: item.document.updated_at,
         author: item.document.author,
+        size: remark.size,
+        whole: remark.whole,
+        corrected_by: remark.corrected_by,
+        version: item.document.version,
+        existing: false,
     }
 }
 
@@ -145,6 +172,16 @@ fn thread(thread: service::Thread) -> Thread {
         waits_on: tasks(related.waits_on),
         waited_on_by: tasks(related.waited_on_by),
         commits_unread: thread.commits_unread.unwrap_or_default(),
+        text_set_at: thread.text_set_at,
+    }
+}
+
+/// The comments `request` asks whole.
+fn whole(request: GetTaskRequest) -> Whole {
+    if request.full {
+        Whole::All
+    } else {
+        Whole::Named(request.comments)
     }
 }
 
@@ -158,16 +195,9 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let created = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .create_board(&request.name, request.columns, request.stages, request.repo)
-        .await?;
+        let created = serve(&docs, &ports, &scope)
+            .create_board(&request.name, request.columns, request.stages, request.repo)
+            .await?;
         Ok(Response::new(board(created)))
     }
 
@@ -179,16 +209,9 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let changed = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .update_board(&request.board, request.version, request.name, request.repo)
-        .await?;
+        let changed = serve(&docs, &ports, &scope)
+            .update_board(&request.board, request.version, request.name, request.repo)
+            .await?;
         Ok(Response::new(board(changed)))
     }
 
@@ -201,16 +224,7 @@ impl Boards for Handlers {
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
         let only = Some(request.board.as_str()).filter(|b| !b.is_empty());
-        let boards = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .boards(only)
-        .await?;
+        let boards = serve(&docs, &ports, &scope).boards(only).await?;
         Ok(Response::new(BoardList {
             boards: boards.into_iter().map(board).collect(),
         }))
@@ -224,16 +238,7 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let added = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .add_task(request)
-        .await?;
+        let added = serve(&docs, &ports, &scope).add_task(request).await?;
         Ok(Response::new(TaskRecord {
             existing: added.existing,
             ..task(added.task)
@@ -248,16 +253,7 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let changed = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .update_task(request)
-        .await?;
+        let changed = serve(&docs, &ports, &scope).update_task(request).await?;
         Ok(Response::new(task(changed)))
     }
 
@@ -269,16 +265,7 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let moved = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .move_task(request)
-        .await?;
+        let moved = serve(&docs, &ports, &scope).move_task(request).await?;
         Ok(Response::new(task(moved)))
     }
 
@@ -291,16 +278,10 @@ impl Boards for Handlers {
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
         let column = Some(request.column.as_str()).filter(|c| !c.is_empty());
-        let listing = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .tasks(&request.board, column)
-        .await?;
+        let key_prefix = Some(request.key_prefix.as_str()).filter(|p| !p.is_empty());
+        let listing = serve(&docs, &ports, &scope)
+            .tasks(&request.board, column, key_prefix)
+            .await?;
         Ok(Response::new(TaskList {
             tasks: listing.tasks.into_iter().map(task).collect(),
             plans: listing.plans.into_iter().map(plan).collect(),
@@ -312,17 +293,23 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let found = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .thread(&request.task)
-        .await?;
+        let id = request.task.clone();
+        let found = serve(&docs, &ports, &scope)
+            .thread(&id, &whole(request))
+            .await?;
         Ok(Response::new(thread(found)))
+    }
+
+    async fn check_task(
+        &self,
+        request: Request<CheckTaskRequest>,
+    ) -> Result<Response<TaskRecord>, Status> {
+        let scope = Scope::of(&request)?;
+        let request = request.into_inner();
+        let call = self.call(&scope, &request.workspace_id)?;
+        let (docs, ports) = call.ports();
+        let checked = serve(&docs, &ports, &scope).check_task(request).await?;
+        Ok(Response::new(task(checked)))
     }
 
     async fn add_comment(
@@ -333,22 +320,51 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let added = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .comment(
-            &request.task,
-            &request.text,
-            request.answers,
-            request.attachments,
-        )
-        .await?;
-        Ok(Response::new(comment(added)))
+        let said = Said {
+            text: &request.text,
+            key: request.key,
+            answers: request.answers,
+            corrects: request.corrects,
+            attachments: request.attachments,
+        };
+        let added = serve(&docs, &ports, &scope)
+            .comment(&request.task, said)
+            .await?;
+        Ok(Response::new(CommentRecord {
+            existing: added.existing,
+            ..comment(added.comment)
+        }))
+    }
+
+    async fn update_comment(
+        &self,
+        request: Request<UpdateCommentRequest>,
+    ) -> Result<Response<CommentRecord>, Status> {
+        let scope = Scope::of(&request)?;
+        let request = request.into_inner();
+        let call = self.call(&scope, &request.workspace_id)?;
+        let (docs, ports) = call.ports();
+        let edited = serve(&docs, &ports, &scope)
+            .update_comment(&request.comment, request.version, &request.text)
+            .await?;
+        Ok(Response::new(comment(edited)))
+    }
+
+    async fn delete_comment(
+        &self,
+        request: Request<DeleteCommentRequest>,
+    ) -> Result<Response<DeletedComment>, Status> {
+        let scope = Scope::of(&request)?;
+        let request = request.into_inner();
+        let call = self.call(&scope, &request.workspace_id)?;
+        let (docs, ports) = call.ports();
+        let deleted = serve(&docs, &ports, &scope)
+            .delete_comment(&request.comment, request.version)
+            .await?;
+        Ok(Response::new(DeletedComment {
+            id: deleted.id,
+            task: deleted.task,
+        }))
     }
 
     async fn decide(
@@ -360,24 +376,17 @@ impl Boards for Handlers {
         let risk = request.risk();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let decided = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .called_from(scope.caller_module.as_deref())
-        .decide(
-            &request.task,
-            &request.what,
-            &request.why,
-            risk,
-            request.stakes.unwrap_or_default(),
-            Some(request.run.as_str()),
-        )
-        .await?;
+        let decided = serve(&docs, &ports, &scope)
+            .called_from(scope.caller_module.as_deref())
+            .decide(
+                &request.task,
+                &request.what,
+                &request.why,
+                risk,
+                request.stakes.unwrap_or_default(),
+                Some(request.run.as_str()),
+            )
+            .await?;
         Ok(Response::new(decision(decided)))
     }
 
@@ -389,16 +398,9 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let approved = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .approve(&request.decision, request.version, verdict(&request))
-        .await?;
+        let approved = serve(&docs, &ports, &scope)
+            .approve(&request.decision, request.version, verdict(&request))
+            .await?;
         Ok(Response::new(decision(approved)))
     }
 
@@ -410,16 +412,9 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let revoked = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .revoke(&request.decision, request.version, verdict(&request))
-        .await?;
+        let revoked = serve(&docs, &ports, &scope)
+            .revoke(&request.decision, request.version, verdict(&request))
+            .await?;
         Ok(Response::new(decision(revoked)))
     }
 
@@ -431,16 +426,9 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let declined = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .decline(&request.decision, request.version, verdict(&request))
-        .await?;
+        let declined = serve(&docs, &ports, &scope)
+            .decline(&request.decision, request.version, verdict(&request))
+            .await?;
         Ok(Response::new(decision(declined)))
     }
 
@@ -452,16 +440,9 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let withdrawn = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .withdraw(&request.decision, &request.why)
-        .await?;
+        let withdrawn = serve(&docs, &ports, &scope)
+            .withdraw(&request.decision, &request.why)
+            .await?;
         Ok(Response::new(decision(withdrawn)))
     }
 
@@ -473,16 +454,9 @@ impl Boards for Handlers {
         let request = request.into_inner();
         let call = self.call(&scope, &request.workspace_id)?;
         let (docs, ports) = call.ports();
-        let decisions = Service::new(
-            &docs,
-            &ports,
-            &ports,
-            &ports,
-            scope.author.as_deref(),
-            scope.role,
-        )
-        .decisions(request.waiting)
-        .await?;
+        let decisions = serve(&docs, &ports, &scope)
+            .decisions(request.waiting)
+            .await?;
         Ok(Response::new(DecisionList {
             decisions: decisions.into_iter().map(entry).collect(),
         }))

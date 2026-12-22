@@ -130,7 +130,8 @@ impl WorkspaceManager {
     }
 
     /// Bind a project key to a workspace, replacing the session the key had
-    /// there before.
+    /// there before; a key is one workspace's, so another that had it loses
+    /// it.
     pub(crate) fn set_workspace_project(
         &self,
         workspace_id: &Uuid,
@@ -138,7 +139,10 @@ impl WorkspaceManager {
     ) -> Result<(), RegistryError> {
         let key = project.key.clone();
         self.change(workspace_id, |ws| ws.set_project(project))?;
-        self.project_index.insert(key, *workspace_id);
+        let before = self.project_index.insert(key.clone(), *workspace_id);
+        if let Some(other) = before.filter(|other| other != workspace_id) {
+            self.change(&other, |ws| ws.remove_project(&key))?;
+        }
         Ok(())
     }
 

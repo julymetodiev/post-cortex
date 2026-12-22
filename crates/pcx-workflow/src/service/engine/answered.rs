@@ -39,6 +39,7 @@ impl Engine {
                 &GetTaskRequest {
                     workspace_id: self.settings.workspace.clone(),
                     task: task.to_string(),
+                    ..GetTaskRequest::default()
                 },
             )
             .await?;

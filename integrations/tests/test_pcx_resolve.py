@@ -241,6 +241,33 @@ class Projects(Isolated):
         # Another backend: the cache entry does not count.
         self.assertIsNone(pcx_resolve.project_ids(payload, "http://127.0.0.1:9", None))
 
+    def test_the_project_directory_is_sent_and_a_cache_of_another_is_resolved_again(self):
+        """The server binds the client's directory (CLAUDE_PROJECT_DIR) to
+        the project's workspace: the plugin's MCP address names it
+        (owner 2026-12-03, a call without workspace_id)."""
+        daemon = FakeDaemon()
+        self.addCleanup(daemon.close)
+        plain = self.tmp / "проект"
+        plain.mkdir()
+        key = pcx_resolve.project(str(plain))[0]
+        payload = {"cwd": str(plain)}
+        # Cached before directories were sent: resolved again, once.
+        pcx_resolve.cache_ids(key, daemon.url, "tok", {"session_id": S, "workspace_id": W})
+        os.environ["CLAUDE_PROJECT_DIR"] = str(plain)
+        self.assertEqual(
+            pcx_resolve.project_ids(payload, daemon.url, "tok"),
+            {"session_id": S, "workspace_id": W},
+        )
+        self.assertEqual(daemon.requests[0][2]["dir"], str(plain))
+        entry = json.loads((self.config / "projects.json").read_text())[key]
+        self.assertEqual(entry["dir"], str(plain))
+        pcx_resolve.project_ids(payload, daemon.url, "tok")
+        self.assertEqual(len(daemon.requests), 1, "cached with its directory")
+        # Another client of the same project names none: the entry counts.
+        del os.environ["CLAUDE_PROJECT_DIR"]
+        pcx_resolve.project_ids(payload, daemon.url, "tok")
+        self.assertEqual(len(daemon.requests), 1)
+
     def test_another_key_on_the_same_backend_resolves_again(self):
         """Another organisation's key on the same url (found 2026-11-16: a
         new organisation's session took the ids cached for the person's own

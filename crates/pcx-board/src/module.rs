@@ -53,9 +53,12 @@ pub struct Running {
 
 impl Running {
     /// In every workspace, once memory answers: the comments and decisions
-    /// written before they named their board get it ([`Service::fill_boards`]).
-    /// A workspace that cannot be filled is said and does not hold the others.
-    fn fill_boards(&self) {
+    /// written before they named their board get it ([`Service::fill_boards`]),
+    /// and the tasks written before they kept when their text was set get
+    /// it ([`Service::fill_texts`]), and what an earlier fill wrote as the
+    /// board is given back to its author ([`Service::fill_authors`]). A
+    /// workspace that cannot be filled is said and does not hold the others.
+    fn fill_documents(&self) {
         let running = self.clone();
         tokio::spawn(async move {
             let every = || {
@@ -73,24 +76,26 @@ impl Running {
                 match running.fill(&workspace).await {
                     Ok(0) => {}
                     Ok(n) => {
-                        tracing::info!(%workspace, filled = n, "comments and decisions name their board")
+                        tracing::info!(%workspace, filled = n, "comments and decisions name their board, and tasks when their text was set")
                     }
                     Err(e) => {
-                        tracing::warn!(%workspace, "the boards of a workspace's comments and decisions were not filled: {e}")
+                        tracing::warn!(%workspace, "a workspace's comments, decisions and tasks were not all filled: {e}")
                     }
                 }
             }
         });
     }
 
-    /// The boards of `workspace`'s comments and decisions filled in.
+    /// The boards of `workspace`'s comments and decisions, and when its
+    /// tasks' texts were set, filled in.
     async fn fill(&self, workspace: &str) -> Result<usize, ModuleError> {
         let scope = Scope::own(MODULE_ID, workspace, FILL_DEADLINE, self.stop.child_token());
         let docs = HostDocuments::new(self.channel.clone(), &scope, workspace);
         let ports = HostPorts::new(self, &scope, workspace);
-        Service::new(&docs, &ports, &ports, &ports, Some(MODULE_ID), None)
-            .fill_boards()
-            .await
+        let service = Service::new(&docs, &ports, &ports, &ports, Some(MODULE_ID), None);
+        Ok(service.fill_boards().await?
+            + service.fill_texts().await?
+            + service.fill_authors(MODULE_ID).await?)
     }
 }
 
@@ -182,7 +187,7 @@ impl Module for BoardModule {
             host: ctx.host,
             stop: CancellationToken::new(),
         };
-        running.fill_boards();
+        running.fill_documents();
         self.running.start(running);
         Ok(())
     }

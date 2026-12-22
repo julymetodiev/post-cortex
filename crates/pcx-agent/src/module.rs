@@ -119,6 +119,7 @@ impl Turns for AgentTurns {
             tools: &ports,
             hooks: &ports,
             transcript: &ports,
+            images: &ports,
             context: context.as_deref(),
             settings: &running.settings,
             scope,

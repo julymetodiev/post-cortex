@@ -10,7 +10,8 @@
 //! person's: the view's RPCs are the person-only ones.
 
 use pcx_module_api::view::build::{
-    action, asking, bar, column as shown, dialog, fields, group, lines, node, source, stack, text,
+    ROW_VERSION, action, asking, bar, column as shown, dialog, fields, group, lines, node, source,
+    stack, text,
 };
 use pcx_module_api::view::{Body, Chat, Column, Component, Format, List, Table, View, component};
 use serde_json::{Value, json as value};
@@ -59,7 +60,7 @@ fn members() -> Component {
         action(
             "Edit",
             &path("UpdateAgent"),
-            value!({ "name": "{{row.agent.name}}", "version": "{{row.version}}", "role": "{{form.agent.role}}",
+            value!({ "name": "{{row.agent.name}}", "version": ROW_VERSION, "role": "{{form.agent.role}}",
                      "authority": "{{form.agent.authority}}", "skills": { "names": "{{form.agent.skills}}" },
                      "model": "{{form.agent.model}}" }),
             None,

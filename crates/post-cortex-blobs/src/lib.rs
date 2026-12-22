@@ -34,8 +34,8 @@ use object_store::{
     Attribute, AttributeValue, Attributes, GetOptions, ObjectStore, ObjectStoreExt, PutOptions,
     PutPayload,
 };
-use post_cortex_core::core::blob::{BlobId, BlobInfo, Image, MediaType};
-use post_cortex_ports::{Blob, BlobStore, PortError};
+use post_cortex_core::core::blob::{BlobId, BlobInfo, BlobKind, MediaType};
+use post_cortex_ports::{Blob, BlobStore, PortError, Stored};
 use uuid::Uuid;
 
 /// The metadata key of a blob's width.
@@ -150,13 +150,13 @@ fn attributes(info: &BlobInfo) -> Attributes {
     let mut attributes = Attributes::new();
     attributes.insert(
         Attribute::ContentType,
-        AttributeValue::from(info.image.media_type.as_str()),
+        AttributeValue::from(info.kind.media_type.to_string()),
     );
     let mut meta = |key: &'static str, value: String| {
         attributes.insert(Attribute::Metadata(key.into()), AttributeValue::from(value));
     };
-    meta(WIDTH, info.image.width.to_string());
-    meta(HEIGHT, info.image.height.to_string());
+    meta(WIDTH, info.kind.width.to_string());
+    meta(HEIGHT, info.kind.height.to_string());
     meta(PUT_AT, info.put_at.to_rfc3339());
     attributes
 }
@@ -189,7 +189,7 @@ fn info(id: &BlobId, size: u64, attributes: &Attributes) -> Result<BlobInfo, Por
     Ok(BlobInfo {
         id: id.clone(),
         size,
-        image: Image {
+        kind: BlobKind {
             media_type,
             width: pixels(WIDTH)?,
             height: pixels(HEIGHT)?,
@@ -200,10 +200,13 @@ fn info(id: &BlobId, size: u64, attributes: &Attributes) -> Result<BlobInfo, Por
 
 #[async_trait]
 impl BlobStore for ObjectBlobs {
-    async fn put_blob(&self, workspace_id: Uuid, blob: Blob) -> Result<BlobInfo, PortError> {
+    async fn put_blob(&self, workspace_id: Uuid, blob: Blob) -> Result<Stored, PortError> {
         // Its bytes are its id: one kept already is the same blob.
         if let Some(kept) = self.stat_blob(workspace_id, &blob.info.id).await? {
-            return Ok(kept);
+            return Ok(Stored {
+                info: kept,
+                stored: false,
+            });
         }
         let options = PutOptions {
             attributes: attributes(&blob.info),
@@ -217,7 +220,10 @@ impl BlobStore for ObjectBlobs {
             )
             .await
             .map_err(|e| unavailable(&e))?;
-        Ok(blob.info)
+        Ok(Stored {
+            info: blob.info,
+            stored: true,
+        })
     }
 
     async fn get_blob(&self, workspace_id: Uuid, id: &BlobId) -> Result<Option<Blob>, PortError> {

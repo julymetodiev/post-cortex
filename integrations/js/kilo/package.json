@@ -62,6 +62,6 @@
     }
   },
   "devDependencies": {
-    "@kilocode/plugin": "7.8.40"
+    "@kilocode/plugin": "7.10.0"
   }
 }

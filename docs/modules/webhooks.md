@@ -52,11 +52,25 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 8, opera
     resolves, the incident is recorded in memory (`problem_solved` in the board's session:
     the alert, the targets, how long, the task's diagnosis from its decisions and the
     comments of others than the source), so the next alert like it brings it back through
-    recall.
+    recall; then its duration is commented, then the task is closed.
+  - *Once per change* (owner 2026-12-21, ops-ml: Alertmanager retried every notification
+    that failed after its comment was written, 12 630 comments on 47 tasks): the comment of
+    a group firing again or resolving has a key (`AddCommentRequest.key`): its status and a
+    hash of the alerts in it (each its fingerprint and start), so the same notification
+    sent again, a retry or Alertmanager's repeat, leaves no second comment, while an alert
+    that fires or resolves anew leaves one. A resolution whose comment the task has already
+    (its thread read first) records, comments and closes nothing more.
+  - *An alert reads its group only*: the open task and the count of a group's incidents come
+    from the board's tasks of the group's key prefix (`ListTasksRequest.key_prefix`), never
+    the whole board with its comments.
   - *Board*: `AddTaskRequest.key` (optional, at most 200 characters): a key the board keeps
     on the task (`Task.key`); adding a task with a key a task of the board already has
     answers that task unchanged (`TaskRecord.existing` true). Keys are unique per board; a
-    sender serializes its own adds of one key (the webhooks handle one request at a time).
+    sender serializes its own adds of one key: the webhooks handle one request of an alert
+    group at a time (owner 2026-12-21: one request at a time made a refused request and
+    every heartbeat wait 26 s behind a slow one). Requests of other groups, heartbeats and
+    refused requests do not wait; a group's lock lives while a request holds or waits for
+    it.
   - *The route*: `Webhooks/Receive` is declared with visibility `app`, so it is no tool of
     an agent; the daemon's route calls it as a client of the host.
   - *Through the cloud*: a connected daemon's sources may post to the gateway instead,

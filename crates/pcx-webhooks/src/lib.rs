@@ -14,6 +14,7 @@
 mod adapters;
 mod alertmanager;
 mod domain;
+mod groups;
 mod handlers;
 mod module;
 mod ports;

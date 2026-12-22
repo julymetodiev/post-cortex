@@ -18,6 +18,7 @@ use post_cortex_proto::webhooks::webhooks_server::WebhooksServer;
 use prost::Name;
 
 use crate::domain::MODULE_ID;
+use crate::groups::Groups;
 use crate::handlers::Handlers;
 use crate::service;
 
@@ -54,8 +55,8 @@ pub struct Running {
     pub channel: GrpcChannel,
     /// Its configuration, checked.
     pub config: WebhooksConfig,
-    /// Held while a request is handled: one at a time.
-    pub one: tokio::sync::Mutex<()>,
+    /// The alert groups being handled: one request of a group at a time.
+    pub groups: Groups,
 }
 
 /// The running module, shared by the module and its service; none until
@@ -114,7 +115,7 @@ impl Module for WebhooksModule {
         self.running.put(Arc::new(Running {
             channel: ctx.channel,
             config,
-            one: tokio::sync::Mutex::new(()),
+            groups: Groups::default(),
         }));
         Ok(())
     }

@@ -68,6 +68,24 @@ impl Scope {
             .is_none_or(|reach| reach.iter().any(|w| w == workspace))
     }
 
+    /// This scope for a tool call whose input names `named` as its
+    /// workspace (empty: none; docs/host.md, a call's workspace): its own
+    /// workspace when it has one, else the one named, else the one workspace
+    /// its reach holds (a key that reaches one); else it names none.
+    #[must_use]
+    pub fn for_tool(&self, named: &str) -> Self {
+        let workspace = match (&self.workspace_id, named, self.reach.as_deref()) {
+            (Some(own), _, _) => Some(own.clone()),
+            (None, "", Some([only])) => Some(only.clone()),
+            (None, "", _) => None,
+            (None, named, _) => Some(named.to_string()),
+        };
+        Self {
+            workspace_id: workspace,
+            ..self.clone()
+        }
+    }
+
     /// The scope of what a module does for this call in the store its
     /// settings name, the organisation's (a module's data and the reach):
     /// this one without its reach, which holds the caller to their
@@ -101,6 +119,38 @@ mod tests {
         assert!(own.reaches("w2"));
         assert_eq!(own.author, scope.author);
         assert_eq!(own.workspace_id, scope.workspace_id);
+    }
+
+    #[test]
+    fn a_tool_call_works_in_its_own_the_named_or_its_one_reached_workspace() {
+        let names = |list: &[&str]| list.iter().map(|w| (*w).to_string()).collect::<Vec<_>>();
+        let own = Scope::own("m", "w1", Duration::from_secs(1), CancellationToken::new());
+        assert_eq!(own.for_tool("w2").workspace_id.as_deref(), Some("w1"));
+        let none = Scope {
+            workspace_id: None,
+            ..own
+        };
+        assert_eq!(none.for_tool("w2").workspace_id.as_deref(), Some("w2"));
+        assert_eq!(
+            none.for_tool("").workspace_id,
+            None,
+            "every workspace reached"
+        );
+        let one = Scope {
+            reach: Some(names(&["w3"])),
+            ..none.clone()
+        };
+        assert_eq!(one.for_tool("").workspace_id.as_deref(), Some("w3"));
+        assert_eq!(
+            one.for_tool("w4").workspace_id.as_deref(),
+            Some("w4"),
+            "the named one, which the host checks against the reach"
+        );
+        let two = Scope {
+            reach: Some(names(&["w3", "w4"])),
+            ..none
+        };
+        assert_eq!(two.for_tool("").workspace_id, None);
     }
 
     #[test]

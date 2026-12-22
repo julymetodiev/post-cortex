@@ -21,6 +21,8 @@
 //! The Post-Cortex daemon: one process that owns the storage and serves MCP
 //! (streamable HTTP and stdio), gRPC and REST to every client.
 
+#[cfg(test)]
+mod attachment_tests;
 pub mod auth;
 pub mod bootstrap;
 pub mod config;

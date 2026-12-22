@@ -11,6 +11,10 @@
 //! - `document_unkeyed:{ws}_{id}`: the latest version has no keys (its kind,
 //!   version and inverted time); a page with keys holds them too, for
 //!   memory to check.
+//!
+//! The latest version's `document` row carries the same inverted time and
+//! keys (`inv`, `keys`), for a page to read its documents through an index
+//! ([`crate::surrealdb_storage::document_page`]).
 
 use std::collections::HashSet;
 
@@ -24,16 +28,22 @@ use post_cortex_ports::storage::LatestQuery;
 use crate::document_order::inverted;
 use crate::port_error::Result;
 use crate::surrealdb_storage::SurrealDBStorage;
+use crate::surrealdb_storage::document_page::PageRead;
+use crate::surrealdb_storage::documents::{DocumentRecord, row_key};
 
 /// What puts a latest version in its order with its keys, the old ones
-/// gone: run in the transaction that writes it, after its binds
-/// ([`Reindex::bind`]).
+/// gone, and gives its row its inverted time and keys: run in the
+/// transaction that writes it, after its binds ([`Reindex::bind`]). The row
+/// takes them only while it is the latest, so the page indexes hold latest
+/// versions only.
 pub const REINDEX: &str = "DELETE document_key WHERE workspace_id = $workspace_id \
          AND doc_id = $doc_id; \
      DELETE type::record('document_unkeyed', $pair); \
      UPSERT type::record('document_order', $pair) CONTENT $order RETURN NONE; \
      FOR $k IN $key_rows { UPSERT type::record('document_key', $k.key) CONTENT $k.row RETURN NONE; }; \
-     FOR $u IN $unkeyed_rows { UPSERT type::record('document_unkeyed', $pair) CONTENT $u RETURN NONE; };";
+     FOR $u IN $unkeyed_rows { UPSERT type::record('document_unkeyed', $pair) CONTENT $u RETURN NONE; }; \
+     UPDATE type::record('document', $latest_row) SET inv = $order.inv, keys = $latest_keys \
+         WHERE latest = true RETURN NONE;";
 
 /// What takes a document out of its order and keys: binds `$workspace_id`,
 /// `$doc_id` and `$pair`.
@@ -93,6 +103,10 @@ pub struct Reindex {
     order: OrderRow,
     key_rows: Vec<KeyedKeyRow>,
     unkeyed_rows: Vec<OrderRow>,
+    /// The record key of the latest version's `document` row.
+    latest_row: String,
+    /// Its keys as `document_key` holds them; none: unkeyed.
+    latest_keys: Option<Vec<String>>,
 }
 
 impl Reindex {
@@ -132,6 +146,8 @@ impl Reindex {
             order,
             key_rows,
             unkeyed_rows,
+            latest_row: row_key(latest.workspace_id, latest.id, latest.version),
+            latest_keys: keys.map(|keys| keys.iter().map(ToString::to_string).collect()),
         })
     }
 
@@ -147,67 +163,104 @@ impl Reindex {
             .bind(("order", self.order))
             .bind(("key_rows", self.key_rows))
             .bind(("unkeyed_rows", self.unkeyed_rows))
+            .bind(("latest_row", self.latest_row))
+            .bind(("latest_keys", self.latest_keys))
     }
 }
 
 /// A matching place: inverted time, id, version.
 pub type Matched = (i64, Uuid, u64);
 
+/// The records one statement of [`SurrealDBStorage::records`] reads.
+const TOGETHER: usize = 10;
+
 impl SurrealDBStorage {
+    /// What `statement` answers of `records` (its `$records`), in no order:
+    /// read ten records a statement, the statements at once. One statement
+    /// reads its records one after another (prod 2026-11-30, TiKV: a page of
+    /// 100 documents in 285-530 ms as one statement, 36-100 ms so).
+    pub async fn records<T: SurrealValue>(
+        &self,
+        statement: &'static str,
+        records: Vec<RecordId>,
+    ) -> Result<Vec<T>> {
+        let read = records.chunks(TOGETHER).map(|together| async move {
+            let mut response = self
+                .db()
+                .query(statement)
+                .bind(("records", together.to_vec()))
+                .await?
+                .check()?;
+            Ok::<Vec<T>, crate::port_error::AdapterError>(response.take(0)?)
+        });
+        Ok(futures::future::try_join_all(read)
+            .await?
+            .into_iter()
+            .flatten()
+            .collect())
+    }
+
     /// Every place `query` matches, in order, whatever its cursor: the
     /// first key's (or the kind's) that have every other key, and with keys
-    /// the kind's unkeyed ones.
-    pub async fn matching(&self, query: &LatestQuery<'_>) -> Result<Vec<Matched>> {
+    /// the kind's unkeyed ones; and, read with them, the rows of `read`.
+    ///
+    /// One round trip for a page: its places and its index read go
+    /// together (prod 2026-11-30, TiKV: a statement sent on its own costs
+    /// 25-50 ms; a board's list of 105 tasks sent seven, one after another).
+    pub async fn matching(
+        &self,
+        query: &LatestQuery<'_>,
+        read: &PageRead,
+    ) -> Result<(Vec<Matched>, Vec<DocumentRecord>)> {
         let ws = query.workspace_id.to_string();
         let kind = query.kind.to_string();
         let (statement, first) = match query.keys.first() {
             Some(key) => (
                 "SELECT inv, doc_id, version FROM document_key WHERE workspace_id = $workspace_id \
-                 AND kind = $kind AND key = $key",
+                 AND kind = $kind AND key = $key; \
+                 SELECT inv, doc_id, version FROM document_unkeyed \
+                 WHERE workspace_id = $workspace_id AND kind = $kind;",
                 key.to_string(),
             ),
             None => (
                 "SELECT inv, doc_id, version FROM document_order \
-                 WHERE workspace_id = $workspace_id AND kind = $kind",
+                 WHERE workspace_id = $workspace_id AND kind = $kind;",
                 String::new(),
             ),
         };
         let mut response = self
             .db()
-            .query(statement)
+            .query(format!(
+                "{statement} {} {};",
+                read.statement,
+                read.limit.clause()
+            ))
             .bind(("workspace_id", ws.clone()))
             .bind(("kind", kind))
             .bind(("key", first))
+            .bind(("first", read.first))
+            .bind(("limit", read.limit.rows()))
             .await?
             .check()?;
         let mut places: Vec<Place> = response.take(0)?;
+        let (unkeyed, rows): (Vec<Place>, Vec<DocumentRecord>) = if query.keys.is_empty() {
+            (Vec::new(), response.take(1)?)
+        } else {
+            (response.take(1)?, response.take(2)?)
+        };
         for other in query.keys.iter().skip(1) {
             let records: Vec<RecordId> = places
                 .iter()
                 .map(|p| RecordId::new("document_key", key_record(&ws, &p.doc_id, other)))
                 .collect();
-            let mut response = self
-                .db()
-                .query("SELECT VALUE doc_id FROM $records")
-                .bind(("records", records))
+            let present: HashSet<String> = self
+                .records::<String>("SELECT VALUE doc_id FROM $records", records)
                 .await?
-                .check()?;
-            let present: HashSet<String> = response.take::<Vec<String>>(0)?.into_iter().collect();
+                .into_iter()
+                .collect();
             places.retain(|p| present.contains(&p.doc_id));
         }
-        if !query.keys.is_empty() {
-            let mut response = self
-                .db()
-                .query(
-                    "SELECT inv, doc_id, version FROM document_unkeyed \
-                     WHERE workspace_id = $workspace_id AND kind = $kind",
-                )
-                .bind(("workspace_id", ws.clone()))
-                .bind(("kind", query.kind.to_string()))
-                .await?
-                .check()?;
-            places.extend(response.take::<Vec<Place>>(0)?);
-        }
+        places.extend(unkeyed);
         let mut matched = places
             .into_iter()
             .map(|p| {
@@ -217,7 +270,7 @@ impl SurrealDBStorage {
             })
             .collect::<Result<Vec<Matched>>>()?;
         matched.sort_unstable_by_key(|(inv, id, _)| (*inv, *id));
-        Ok(matched)
+        Ok((matched, rows))
     }
 
     /// The ids of the unkeyed latest versions of `ws`.

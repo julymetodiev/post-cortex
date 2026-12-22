@@ -7,7 +7,8 @@
 //! the next position from `bus_next:log` and creates the row with it and
 //! the next one in one transaction; a create of a taken key fails, and the
 //! append tries the position after. A cursor is a `bus_cursor` row keyed
-//! `{follower}|{name}`, raised only.
+//! `{follower}|{name}`, raised only. A follower's read is one query: its
+//! cursor, the name's dropped position and the events after the cursor.
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -16,7 +17,7 @@ use surrealdb::types::SurrealValue;
 
 use post_cortex_core::core::event::{BusEvent, NewBusEvent};
 use post_cortex_ports::error::{corrupt, parse_timestamp, parse_uuid};
-use post_cortex_ports::storage::{EventCursors, EventLog};
+use post_cortex_ports::storage::{EventCursors, EventLog, Follow};
 
 use crate::port_error::{PortResult, Result};
 use crate::surrealdb_storage::SurrealDBStorage;
@@ -141,33 +142,6 @@ impl EventLog for SurrealDBStorage {
             .await
     }
 
-    async fn events_after(
-        &self,
-        name: &str,
-        after: u64,
-        limit: usize,
-    ) -> PortResult<Vec<BusEvent>> {
-        self.breaker
-            .guard(async {
-                let limit = crate::surrealdb_storage::limit::Limit::of(limit);
-                let mut response = self
-                    .db()
-                    .query(format!(
-                        "SELECT * OMIT id FROM bus_event WHERE name = $name AND position > $after \
-                 ORDER BY position {};",
-                        limit.clause()
-                    ))
-                    .bind(("name", name.to_string()))
-                    .bind(("after", i64::try_from(after)?))
-                    .bind(("limit", limit.rows()))
-                    .await?
-                    .check()?;
-                let rows: Vec<EventRecord> = response.take(0)?;
-                rows.into_iter().map(EventRecord::into_event).collect()
-            })
-            .await
-    }
-
     async fn oldest_event(&self) -> PortResult<Option<u64>> {
         self.breaker
             .guard(async {
@@ -205,36 +179,40 @@ impl EventLog for SurrealDBStorage {
             })
             .await
     }
-
-    async fn dropped_through(&self, name: &str) -> PortResult<u64> {
-        self.breaker
-            .guard(async {
-                let mut response = self
-                    .db()
-                    .query("SELECT VALUE position FROM ONLY type::record('bus_dropped', $name);")
-                    .bind(("name", name.to_string()))
-                    .await?
-                    .check()?;
-                let position: Option<i64> = response.take(0)?;
-                Ok(u64::try_from(position.unwrap_or(0))?)
-            })
-            .await
-    }
 }
 
 #[async_trait]
 impl EventCursors for SurrealDBStorage {
-    async fn cursor(&self, follower: &str, name: &str) -> PortResult<u64> {
+    async fn follow(&self, follower: &str, name: &str, limit: usize) -> PortResult<Follow> {
         self.breaker
             .guard(async {
+                let limit = crate::surrealdb_storage::limit::Limit::of(limit);
                 let mut response = self
                     .db()
-                    .query("SELECT VALUE position FROM ONLY type::record('bus_cursor', $key);")
+                    .query(format!(
+                        "LET $cursor = (SELECT VALUE position FROM ONLY type::record('bus_cursor', $key)) ?? 0; \
+                 RETURN $cursor; \
+                 SELECT VALUE position FROM ONLY type::record('bus_dropped', $name); \
+                 SELECT * OMIT id FROM bus_event WHERE name = $name AND position > $cursor \
+                 ORDER BY position {};",
+                        limit.clause()
+                    ))
                     .bind(("key", cursor_key(follower, name)))
+                    .bind(("name", name.to_string()))
+                    .bind(("limit", limit.rows()))
                     .await?
                     .check()?;
-                let position: Option<i64> = response.take(0)?;
-                Ok(u64::try_from(position.unwrap_or(0))?)
+                let cursor: Option<i64> = response.take(1)?;
+                let dropped: Option<i64> = response.take(2)?;
+                let rows: Vec<EventRecord> = response.take(3)?;
+                Ok(Follow {
+                    cursor: u64::try_from(cursor.unwrap_or(0))?,
+                    dropped: u64::try_from(dropped.unwrap_or(0))?,
+                    events: rows
+                        .into_iter()
+                        .map(EventRecord::into_event)
+                        .collect::<Result<_>>()?,
+                })
             })
             .await
     }

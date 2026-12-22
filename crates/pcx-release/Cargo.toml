@@ -2,7 +2,7 @@
 name = "pcx-release"
 # The release version, this crate's own (docs/ARCHITECTURE.md section 3):
 # outside the workspace's manifest, whose every change compiles every crate.
-version = "0.7.12"
+version = "0.7.28"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

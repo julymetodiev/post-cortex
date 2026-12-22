@@ -59,10 +59,12 @@ impl Block {
                 tool_use_id,
                 content,
                 is_error,
+                images,
             } => B::ToolResult(blocks::ToolResultBlock {
                 tool_use_id,
                 content,
                 is_error,
+                images: images.into_iter().map(Into::into).collect(),
             }),
         };
         Ok(blocks::ModelBlock { block: Some(block) })
@@ -95,6 +97,7 @@ impl Block {
                     tool_use_id: t.tool_use_id,
                     content: t.content,
                     is_error: t.is_error,
+                    images: t.images.into_iter().map(Into::into).collect(),
                 },
             },
         )

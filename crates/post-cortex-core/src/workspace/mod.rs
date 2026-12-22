@@ -168,6 +168,12 @@ impl Workspace {
         self.metadata.projects.push(project);
     }
 
+    /// Unbind `key` from this workspace; returns the project it was.
+    pub fn remove_project(&mut self, key: &str) -> Option<WorkspaceProject> {
+        let at = self.metadata.projects.iter().position(|p| p.key == key)?;
+        Some(self.metadata.projects.remove(at))
+    }
+
     /// When the workspace was archived, if it is.
     pub fn archived_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         self.metadata.archived_at

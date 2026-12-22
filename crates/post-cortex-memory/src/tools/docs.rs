@@ -132,6 +132,7 @@ fn tallies(sign: char, counts: &[Tally]) -> String {
                 Counter::Records => "records",
                 Counter::Messages => "messages",
                 Counter::Workspaces => "workspaces",
+                Counter::BlobBytes => "blob_bytes",
             };
             let by = match t.by {
                 Count::One => "1".to_string(),

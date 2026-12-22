@@ -102,9 +102,10 @@ impl Documents for SharedDocuments<'_> {
         expected: u64,
         data: prost_types::Any,
         text: &str,
+        author: Option<&str>,
     ) -> Result<PutDocumentResponse, ModuleError> {
         self.written(kind)?
-            .put(kind, id, expected, data, text)
+            .put(kind, id, expected, data, text, author)
             .await
     }
 

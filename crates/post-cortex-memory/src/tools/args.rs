@@ -6,6 +6,7 @@
 
 mod admin;
 mod assembly;
+mod attachment;
 mod document;
 mod entity;
 mod messages;
@@ -18,6 +19,7 @@ mod workspace;
 
 pub use admin::AdminRequest;
 pub use assembly::AssembleContextRequest;
+pub use attachment::{AttachmentPutRequest, AttachmentReadRequest};
 pub use document::ManageDocumentRequest;
 pub use entity::ManageEntityRequest;
 pub use messages::{ManageMessagesRequest, MessageInput};

@@ -1,18 +1,20 @@
 // Copyright (c) 2026 Julius ML
 // Licensed under the MIT License. See LICENSE at the workspace root.
 
-//! Blobs (ARCHITECTURE section 4, Blobs; W24): the bytes of the images a
-//! module's documents name, by their SHA-256, per workspace. A put checks
-//! the bytes (an image known by its first bytes, at most 10 MB) and answers
-//! what it is; a blob is kept while some version of a document of its
-//! workspace names it (the sweep deletes the others, once they are older
-//! than its cutoff) and is deleted with its workspace.
+//! Blobs (docs/memory.md, Blobs; W24): the bytes of the files a module's
+//! documents name, by their SHA-256, per workspace. A put checks the bytes
+//! (any file of at most 50 MB, its type known by its first bytes or its
+//! name; owner 2026-12-13) and answers what it is and whether it was
+//! written now; a read answers a part of one for an agent; a blob is kept
+//! while some version of a document of its workspace names it (the sweep
+//! deletes the others, once they are older than its cutoff) and is deleted
+//! with its workspace.
 
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use post_cortex_core::core::blob::{self, BlobId, BlobInfo, BlobRefused};
-use post_cortex_ports::{Blob, BlobStore, DocumentKinds};
+use post_cortex_core::core::blob::{self, BlobId, BlobInfo, BlobPart, BlobRefused};
+use post_cortex_ports::{Blob, BlobStore, DocumentKinds, Stored};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -77,26 +79,28 @@ impl Blobs {
         }
     }
 
-    /// Keep `bytes` in `workspace_id`, of media type `declared` (empty: an
-    /// image known by its first bytes); what they are, with their SHA-256.
+    /// Keep `bytes`, a file named `name`, in `workspace_id`, of media type
+    /// `declared` (empty: known by its first bytes, else by `name`); what
+    /// they are, with their SHA-256, and whether they were written now.
     /// Bytes the workspace has already are not written again.
     ///
     /// # Errors
-    /// `WorkspaceNotFound`; `Refused` for bytes that are no image kept, a
-    /// media type kept or over the limit; `Unconfigured`; the store failed.
+    /// `WorkspaceNotFound`; `Refused` for no bytes, bytes over the limit or
+    /// a declared media type not kept; `Unconfigured`; the store failed.
     pub async fn put(
         &self,
         workspace_id: Uuid,
         bytes: Vec<u8>,
         declared: &str,
-    ) -> Result<BlobInfo, BlobError> {
+        name: &str,
+    ) -> Result<Stored, BlobError> {
         let store = self.store(workspace_id)?;
-        let image = blob::blob(&bytes, declared)?;
+        let kind = blob::blob(&bytes, declared, name)?;
         let id = BlobId::of_digest(&Sha256::digest(&bytes).into());
         let info = BlobInfo {
             id,
             size: bytes.len() as u64,
-            image,
+            kind,
             put_at: Utc::now(),
         };
         store
@@ -115,6 +119,43 @@ impl Blobs {
             .await
             .map_err(storage)?
             .ok_or_else(|| BlobError::NotFound(id.clone()))
+    }
+
+    /// Keep `bytes`, a file named `name` (an attachment always has one), in
+    /// `workspace_id`, as [`Self::put`] does.
+    ///
+    /// # Errors
+    /// `Refused` for no name; as [`Self::put`].
+    pub async fn attach(
+        &self,
+        workspace_id: Uuid,
+        bytes: Vec<u8>,
+        name: &str,
+    ) -> Result<Stored, BlobError> {
+        if name.trim().is_empty() {
+            return Err(BlobRefused::Unnamed.into());
+        }
+        self.put(workspace_id, bytes, "", name).await
+    }
+
+    /// A part of blob `id` of `workspace_id` for an agent, from `offset`,
+    /// of at most `limit` (`blob::part`): an image small enough whole (the
+    /// blob's bytes beside the part), a text in characters, any other in
+    /// bytes.
+    ///
+    /// # Errors
+    /// `WorkspaceNotFound`; `NotFound`; `Refused` for an offset past the
+    /// end; `Unconfigured`; the store failed.
+    pub async fn read(
+        &self,
+        workspace_id: Uuid,
+        id: &BlobId,
+        offset: usize,
+        limit: Option<usize>,
+    ) -> Result<(Blob, BlobPart), BlobError> {
+        let blob = self.get(workspace_id, id).await?;
+        let part = blob::part(&blob.info.kind, &blob.bytes, offset, limit)?;
+        Ok((blob, part))
     }
 
     /// What blob `id` of `workspace_id` is.

@@ -18,7 +18,7 @@ pub const POLICY: &str = "policy:";
 /// Characters of a comment's first line kept as its title.
 const TITLE_CHARS: usize = 120;
 
-/// Characters a task's key may have.
+/// Characters a task's or a comment's key may have.
 const KEY_CHARS: usize = 200;
 
 /// The kinds of documents the board keeps, `board/<name>`.
@@ -211,7 +211,8 @@ pub fn board(
     }))
 }
 
-/// A task's key as the board keeps it: trimmed; none when it says nothing.
+/// A task's or a comment's key as the board keeps it: trimmed; none when it
+/// says nothing.
 ///
 /// # Errors
 /// A key longer than 200 characters.
@@ -411,15 +412,21 @@ pub fn approval_record(approved: &Decision) -> Option<String> {
 }
 
 mod broken;
+mod checks;
 mod plan;
 mod rank;
 mod short;
 mod talk;
+mod text;
 
 pub use broken::Broken;
+pub use checks::{Checking, added, checked, checklist};
 pub use plan::{Standing, dependencies, order, place, plan, standing};
 pub use short::{SHORT_ID, full, task_id};
-pub use talk::{OnTask, asked_by_run, comment, decide};
+pub use talk::{
+    OnTask, Said, asked_by_run, authored, comment, comment_ids, corrected_by, decide, reworded,
+};
+pub use text::{comments_since_text, new_text, text_set};
 
 #[cfg(test)]
 mod tests;

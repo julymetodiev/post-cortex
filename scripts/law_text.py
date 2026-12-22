@@ -57,8 +57,16 @@ EXCEPTIONS = os.path.join(ROOT, "scripts", "law-exceptions.txt")
 # a caller is asked of.
 PUBLIC = re.compile(r"^\s*(#\[[^\]]*\]\s*)*pub(\(crate\))?\s")
 ITEM_KINDS = {"function", "method", "struct", "enum", "trait", "type", "const", "static"}
-# How many times a graph still being resolved is asked again, a second apart.
-PROVISIONAL_TRIES = 20
+# A first index on a runner with nothing cached is not a wait of seconds: rust-analyzer
+# compiles the workspace (C++ build scripts of rocksdb and surrealdb among them) before it
+# can answer, and no per-call timeout absorbs that. latt's own `sync` is the operation that
+# waits for exactly this, so the check asks it once rather than polling a graph that is
+# still being built. The minutes it may take are latt's own, said of `sync`: "a first index
+# can take minutes".
+SYNC_TIMEOUT = 1800
+# After a sync the graph may still be resolving for a moment; it is asked again, a second
+# apart, this long before the check gives up. A check that never runs reads as a violation.
+PROVISIONAL_SECONDS = 60
 
 
 def is_production_file(path):
@@ -295,16 +303,36 @@ def added_literals(path, old_text, new_text):
     return hits
 
 
+_synced = False
+
+
+def latt_sync():
+    """Wait until the graph is built: `latt sync` is the operation that says when it is,
+    and the only one whose own answer is "done resolving" rather than "not yet". Once per
+    process: the check asks the graph of many symbols, and a built graph stays built."""
+    global _synced
+    if _synced:
+        return
+    answer = subprocess.run(["latt", "sync"], cwd=ROOT, capture_output=True, text=True, timeout=SYNC_TIMEOUT)
+    if answer.returncode != 0:
+        raise RuntimeError(f"latt sync failed: {answer.stderr.strip()[:300]}")
+    _synced = True
+
+
 def latt_json(args):
-    for _ in range(PROVISIONAL_TRIES):
+    """A latt command's JSON answer, once the graph is no longer being built."""
+    latt_sync()
+    deadline = time.monotonic() + PROVISIONAL_SECONDS
+    while True:
         answer = subprocess.run(["latt", *args, "--json"], cwd=ROOT, capture_output=True, text=True, timeout=120)
         if answer.returncode != 0:
             raise RuntimeError(f"latt {' '.join(args)} failed: {answer.stderr.strip()[:300]}")
         data = json.loads(answer.stdout)
         if not data.get("provisional"):
             return data
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"latt {' '.join(args)} was still resolving after {PROVISIONAL_SECONDS} s")
         time.sleep(1)
-    raise RuntimeError(f"latt {' '.join(args)} was still resolving after {PROVISIONAL_TRIES} s")
 
 
 def used_in_cloud(name):

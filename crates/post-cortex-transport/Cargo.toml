@@ -29,6 +29,9 @@ futures.workspace = true
 # MCP server (the Streamable HTTP transport puts the request's
 # `http::request::Parts` into the call's extensions; axum re-exports http).
 rmcp.workspace = true
+# A tool's image in MCP's image content, and a binary part of
+# `attachment_read` (mcp.rs).
+base64.workspace = true
 # gRPC status mapping of capability failures (grpc.rs).
 tonic.workspace = true
 axum.workspace = true

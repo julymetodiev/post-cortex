@@ -11,7 +11,7 @@ use post_cortex_proto::board::MoveTaskRequest;
 
 use crate::domain::{self, Kind, OnTask};
 use crate::ports::BoardEvent;
-use crate::service::{Placed, Service, broken, by_id, named, on_board, placed, with};
+use crate::service::{Placed, Service, broken, by_id, named, on_board, placed, with, written};
 
 impl Service<'_> {
     /// Move the task `to` names from the version the caller read to a
@@ -45,7 +45,11 @@ impl Service<'_> {
                     task: id,
                     board: &current.data.board,
                 };
-                domain::comment(on, n, None, Vec::new()).map(|c| (c, n.trim()))
+                let said = domain::Said {
+                    text: n,
+                    ..domain::Said::default()
+                };
+                domain::comment(on, said).map(|c| (c, n.trim()))
             })
             .transpose()
             .map_err(broken)?;
@@ -86,6 +90,6 @@ impl Service<'_> {
         }
         let tasks = with(tasks, &moved);
         let talk = self.talk(id).await?;
-        Ok(placed(&board.data, moved, &tasks, &talk))
+        Ok(written(placed(&board.data, moved, &tasks, &talk)))
     }
 }

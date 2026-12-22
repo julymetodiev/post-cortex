@@ -5,6 +5,243 @@ All notable changes to Post-Cortex will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.28] - 2026-12-22
+
+### Changed
+
+- **Every dependency at its latest release**, SurrealDB's SDK 4.1.3 and rmcp 3.16 among them.
+  The BERT embeddings and the ONNX reranker tokenize with tokenizers 1.0, whose tokens are the
+  same as 0.23's for the models pcx uses: stored vectors stay valid.
+
+### Fixed
+
+- **The Python and TypeScript SDKs have the block types they lacked**: their generated code was
+  older than the protos.
+
+## [0.7.27] - 2026-12-22
+
+### Changed
+
+- **Mail's TLS uses aws-lc-rs**, the provider the rest of pcx uses; rustls deprecated `ring`'s
+  (#19, by Maxim Gavrilenko).
+
+### Fixed
+
+- **The write tool's schema says what the server requires**: `update_conversation_context`
+  published `entities` and `relations` as optional and its types as free text, so a model that
+  followed it was refused; both are now required with at least one item in each bulk update,
+  the types are enums, and the description names the rules (#18, by Maxim Gavrilenko).
+- **The architecture check waits for the call graph**: `check-architecture.sh --new` builds it
+  with `latt sync` before asking, instead of giving up after twenty seconds (#19, by Maxim
+  Gavrilenko).
+
+## [0.7.26] - 2026-12-22
+
+### Fixed
+
+- **A model step has room to reason and answer**: a workflow's `model` block may write 32 768
+  tokens, not 8 192; a model that reasons first spent them before its answer, which was cut.
+
+## [0.7.25] - 2026-12-22
+
+### Fixed
+
+- **A model step without an answer says why**: a workflow's `model` block whose model gave
+  no answer through its tool failed with one message whatever the cause; the failure now says
+  whether the answer was cut at the most tokens or the model ended its turn without the tool,
+  and how many tokens it wrote.
+
+## [0.7.24] - 2026-12-21
+
+### Fixed
+
+- **A board's listing counts its comments, it does not read them**: every listing of a board
+  read every comment of the board only to count them per task; memory counts each task's
+  comments (a page's total), and a task's thread counts only its related tasks'.
+- **A RocksDB page is read from its cursor**: every page of a kind read every place before
+  it; a page seeks to its cursor, and its total is counted over the keys.
+- **A fill keeps who wrote a document**: the board's fill at start wrote itself as the
+  author of every comment, decision and task it filled, so their authors could neither edit
+  nor delete them; a fill writes as the document's author, and at start what a fill wrote as
+  the board is given back to the author of the version before.
+
+## [0.7.23] - 2026-12-21
+
+### Fixed
+
+- **A webhook leaves one comment per change, not per notification**: Alertmanager retries a
+  notification that fails, and one that failed after its comment was written left the comment
+  again each time (12 630 comments on 47 tasks of one daemon). The comment of a group firing
+  again or resolving has a key (its status and the alerts in it), and the board answers a
+  comment whose key its task has already unchanged; a resolution already told records and
+  closes nothing more.
+- **An alert reads its group, not the board**: the webhooks listed every task of the board
+  with all of its comments for each notification (32 s on that board, past the request's
+  deadline, so every notification failed); they list the group's tasks only
+  (`ListTasksRequest.key_prefix`).
+- **One slow alert group no longer holds the others**: the webhooks handled one request at a
+  time, so a request with a wrong token and every heartbeat waited 26 s behind a slow one; they
+  handle one request per alert group at a time.
+
+### Added
+
+- **A comment's key and deleting one's own comment**: `AddCommentRequest.key` keeps one comment
+  per key on a task (`CommentRecord.existing`); `comment_delete` (`DeleteComment`) deletes a
+  comment with its history, by its author, from the version read.
+
+## [0.7.22] - 2026-12-13
+
+### Fixed
+
+- **A gRPC answer's count of 0 is metered**: proto3 leaves a 0 off the wire, and the answer's
+  JSON left it out too, so the cloud's gateway logged `stored_bytes: not a count` for a file
+  the workspace already had (staging 0.7.21) and metered nothing; an answer's JSON keeps its
+  defaults.
+
+## [0.7.21] - 2026-12-13
+
+### Fixed
+
+- **`AttachBlob` over gRPC takes a file of up to 50 MB**: the instance's client routes (the
+  daemon's and every tenant's) served `pcx.v1.Blobs` at tonic's 4 MiB default, so a file over
+  it was refused on staging with OutOfRange; they serve it as memory does
+  (`MAX_ATTACH_REQUEST_BYTES`), and a file over the limit is refused by memory
+  (InvalidArgument).
+- **The board's tools say a task's and a comment's attachments are files of any type**: their
+  schemas (from `pcx_board.proto`) still said images, so an agent would attach only images.
+
+## [0.7.20] - 2026-12-13
+
+### Added
+
+- **A board's tasks and comments take any file** (owner 2026-12-13; it was images only, 10
+  MB): at most 50 MB each, its type known by its first bytes, else by its name's extension,
+  else `application/octet-stream`. Only an image (PNG, JPEG, WebP, GIF) is shown; any other
+  file (an HTML or SVG among them) is downloaded, never shown (`Content-Disposition:
+  attachment`, `nosniff`). A put answers the bytes it wrote (`stored_bytes`).
+- **Agents read and attach files**: over MCP `attachment_read` (a text in parts of
+  characters, any other file in base64 parts, an image of at most 5 MB whole, as an image)
+  and `attachment_put` (a text or base64, and the file's name); for agents' models the RPCs
+  `ReadBlob` and `AttachBlob` of `pcx.v1.Blobs` (tools `memory_attachment_read`,
+  `memory_attachment_put`).
+- **A tool's answer carries images** (`ToolOutput.images`, `pcx.blocks.v1.ToolImage`): MCP
+  answers them as image content; the agent sees them (Anthropic in the tool result, the
+  OpenAI-compatible providers in a user message after the tool messages), its transcript
+  keeps each as its blob, never its bytes; a model that reads no images is told so in text.
+  Export format 1.11.0 (a message's tool result may name images; 1.10.0 still imports).
+
+### Changed
+
+- **A file attached in one message is read whole up to the blob limit**
+  (`MAX_ATTACH_REQUEST_BYTES`: 50 MB in base64 and 1 MiB): the MCP route, the `pcx.v1.Blobs`
+  server, the reach check and a module's RPC answers (up to 8 MiB, an image an agent sees)
+  no longer stop it at their defaults.
+- **Dependencies**: every crate at its latest compatible release (security fixes: `lettre`
+  0.11.26, `serde_json` 1.0.157; SurrealDB 4.1.0), the JS integrations (OpenClaw
+  2026.12.10, Pi 1.10.0, DeepSeek Harness 0.3.0-rc.1, cordis 4.2.0), the TypeScript and
+  Python SDKs. TLS of the Kubernetes and Discord modules on rustls' `aws-lc-rs` provider
+  (`ring`'s is deprecated).
+- **One runner per workspace** (owner 2026-12-13; it was one per organisation,
+  `docs/connect.md` section 7): a module lent by several runners is one module of the
+  tenant's host, the newest version's manifest, each call going to the runner of its
+  workspace.
+
+## [0.7.19] - 2026-12-03
+
+### Changed
+
+- **A module's tool works in the project's workspace without `workspace_id`** (owner
+  2026-12-03: with a key that reaches many workspaces every such call failed first). The
+  Claude Code plugin's MCP address names the project's directory (`/mcp?project=`), its
+  hooks send it to `POST /api/projects/resolve` (`dir`), and the server binds it, by a hash,
+  to the project's workspace. A named `workspace_id` still wins. Not a header: a client
+  refuses a header that is not Latin-1 and then does not connect at all.
+
+## [0.7.18] - 2026-12-03
+
+### Changed
+
+- **Every module's tool takes `workspace_id`**, a field of its request or an argument of its
+  own, and a call that names none works in the one workspace its key reaches. An MCP call
+  named no workspace, so the modules whose requests have no field for it (scheduler,
+  workflow, http, mail, ops, the tools) could not work in one.
+- **A board write answers short**: `task_add`, `task_update`, `task_move` and `task_check`
+  answer the task without its text (`text_size` instead; `edits_applied` for edits), and a
+  checklist line's `checked_in` is unset while it is not done.
+
+## [0.7.17] - 2026-12-03
+
+### Added
+
+- **A comment's author fixes it in place** (board): `comment_update` gives one's own
+  comment a new text from the version read; only its author edits it, its earlier versions
+  stay in the history, and every comment answers its `version` (the app says `edited` and
+  has an Edit action on one's own comments, beside Correct, which keeps both).
+
+## [0.7.16] - 2026-12-03
+
+### Added
+
+- **A long task reads and changes in parts** (board). `task_get` answers each comment as
+  its head (author, time, first line, size) unless named in `comments` or asked `full`; the
+  app's task page and the members' turns ask them whole. `task_update` takes `edits`, parts
+  of the text replaced (each old text exactly once; one that does not apply changes
+  nothing). A comment names the comments it `corrects`: they stay, answered with
+  `corrected_by`, and the app marks them (its Correct action writes one). Every task says
+  how many comments came after its text was last set (`comments_since_text`; `task_get`
+  also when, `text_set_at`); a task written before is given it once at start. A task has a
+  checklist: `checks` on `task_add`, the new `task_check` (lines added, done, undone,
+  removed), its progress on every task and on the app's card.
+
+### Changed
+
+- The views name the picked row through `view::build::ROW_ID` and `ROW_VERSION`.
+- Dependencies at their latest compatible releases: pin-project-lite 0.2.19 (0.2.18 was
+  withdrawn), SurrealDB 4.0.2.
+
+## [0.7.15] - 2026-11-30
+
+### Fixed
+
+- **A page index whose build stopped is built again.** SurrealDB 3.3 does not go on with a
+  background build that its restart cut: the index stayed `indexing` for good and every page
+  of documents was read by a scan of the table. The store watches an index it finds building
+  at its start and starts the build again when its count has not moved for 2 minutes.
+- **A follower's read of the bus is one read of the store.** Its cursor, the dropped position
+  and the events after the cursor were three queries at each wake of each follower. The port
+  `EventCursors` reads them together (`follow`); `cursor`, and `EventLog`'s `events_after`
+  and `dropped_through`, are gone.
+
+## [0.7.14] - 2026-11-30
+
+### Fixed
+
+- **Data version 6 no longer reads the whole table of documents.** Its step filled the rows
+  with one update that named no workspace, so SurrealDB scanned every version of every
+  document; on TiKV an answer over 4 MiB is refused, and a database with large old versions
+  did not start. It fills each workspace's latest rows through their index.
+- **A page of documents is one round trip.** The places of a page and its documents are read
+  in one query (a board's list of a hundred tasks sent seven, one after another).
+- **A list of sessions reads each session's count from its row**, which every save writes,
+  and no longer counts all records on every call (0.4-1.9 s for 4550 records on TiKV).
+- **A session's edges are read by their keys.** Reading each edge's two entities through its
+  record links was one read an entity (10 s for a session of a few thousand edges on TiKV).
+- **The stats of message streams are two scans**, not a read a session and two more for each
+  session without messages.
+
+## [0.7.13] - 2026-11-30
+
+### Fixed
+
+- **A list of documents on SurrealDB reads its page through an index.** A page's documents were
+  read by a list of record ids, which SurrealDB reads one after another: on a database kept in
+  TiKV a page of 100 took 250 ms beside the data's leaders and up to 1.5 s from another node, so
+  a board of a hundred tasks took seconds to list. The latest version of a document now carries
+  its time and its keys, two indexes hold them, and a page is one read of an index in order
+  (20-70 ms for the same page). Data version 6 fills the rows already stored and builds the two
+  indexes in the background; at start the store warns about one that is missing or whose build
+  failed.
+
 ## [0.7.12] - 2026-11-29
 
 ### Fixed

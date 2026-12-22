@@ -21,6 +21,9 @@ pub enum Counter {
     Messages,
     /// Workspaces.
     Workspaces,
+    /// The bytes of blobs (a board's attachments; owner 2026-12-13), which a
+    /// put's answer gives as `stored_bytes`.
+    BlobBytes,
 }
 
 /// How much a counter moves.

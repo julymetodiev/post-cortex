@@ -13,6 +13,8 @@ documentation = "https://docs.rs/pcx-openai-compat"
 
 [dependencies]
 pcx-module-api.workspace = true
+# A tool's image as a `data:` URL (request.rs).
+base64.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
 reqwest = { workspace = true, features = ["stream"] }

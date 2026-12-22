@@ -90,6 +90,24 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 7, the a
     and writes the stream through memory's `manage_messages` tool (owner 2026-10-25: `append`,
     `page`; visibility both, so any agent may read and write transcripts) over its host
     handle; a message with blocks and no text is kept (only one with neither is skipped).
+  - *Images in a tool's answer* (owner 2026-12-13: an agent sees the images attached to a
+    task, `attachment_read`): a tool's answer is its text and, beside it, images
+    (`ToolOutput.images`: each a blob of a workspace, its media type and its bytes; only
+    memory's `attachment_read` gives one for now, an image of at most 5 MB). Each layer
+    carries them as its own: MCP answers each as an `image` content block after the text; the
+    agent's tool result keeps each as a reference to its blob (`Block::ToolResult.images`,
+    `MessageBlock::ToolResult.images`: workspace, SHA-256, media type), never its bytes, so
+    the transcript holds no image (export 1.11.0: a message's tool result may name images;
+    old ones name none). A request to a model carries the bytes (`pcx.module.v1`
+    `ToolResultBlock.images`, each its media type and bytes): the agent reads them through
+    memory's blobs over its host handle when it builds the request, and a blob gone (its
+    task deleted) is the text `[image <sha256> is no longer kept]` in its place. A model that
+    takes no `image` input (`ModelInfo` modalities) is sent, for each image, the text
+    `[an image, <media type>: this model reads no images]`. The providers: Anthropic sends
+    each in the `tool_result`'s content after its text (`image`, base64); the OpenAI
+    compatible ones, whose tool message is text only, send a user message after the turn's
+    tool messages with each image as an `image_url` (a `data:` URL). For the window, an image
+    counts 1,600 tokens.
   - *Its tools and events, through the handle*: `ModuleHost::tools()` lists the tools of the
     modules the caller uses; a turn is given those its request allows, and a call the model
     makes to any other is refused as the tool's error; a turn's calls and events are in its

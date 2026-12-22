@@ -87,6 +87,12 @@ pub enum MessageBlock {
         content: String,
         /// Whether the tool failed.
         is_error: bool,
+        /// The images it answered beside its text, each named by its blob
+        /// (owner 2026-12-13; docs/modules/agent.md): the transcript keeps
+        /// no image's bytes. Left out of the JSON when none (archives
+        /// before 1.11.0 have none).
+        #[serde(default, skip_serializing_if = "names_no_image")]
+        images: Vec<ImageRef>,
     },
     /// How the turn it closes ended (W25): kept in the transcript, never
     /// sent to a model.
@@ -96,6 +102,23 @@ pub enum MessageBlock {
         /// What happened, for a turn blocked, failed or cancelled.
         detail: String,
     },
+}
+
+/// Whether a tool result names no image (its JSON then leaves the field
+/// out, as archives before 1.11.0 write it).
+fn names_no_image(images: &[ImageRef]) -> bool {
+    images.is_empty()
+}
+
+/// An image a tool answered, as a transcript keeps it: the blob it is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ImageRef {
+    /// The workspace whose blob it is.
+    pub workspace_id: Uuid,
+    /// The blob's SHA-256, in lowercase hex.
+    pub sha256: String,
+    /// Its media type.
+    pub media_type: String,
 }
 
 /// A turn as a client submits it, before the store gives it a position.

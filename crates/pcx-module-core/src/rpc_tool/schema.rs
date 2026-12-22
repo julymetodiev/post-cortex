@@ -193,7 +193,7 @@ impl Defs {
             }
             Kind::Bool => json!({ "type": "boolean" }),
             Kind::String => json!({ "type": "string" }),
-            Kind::Bytes => json!({ "type": "string", "contentEncoding": "base64" }),
+            Kind::Bytes => json!({ "type": "string", "contentEncoding": crate::BASE64 }),
             Kind::Enum(values) => {
                 let names: Vec<String> = values.values().map(|v| v.name().to_string()).collect();
                 json!({ "type": "string", "enum": names })

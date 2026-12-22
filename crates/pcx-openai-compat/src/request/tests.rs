@@ -49,6 +49,7 @@ fn a_tool_turn_is_an_assistant_call_then_its_tool_result() {
                 tool_use_id: "c1".into(),
                 content: "fn main() {}".into(),
                 is_error: false,
+                images: Vec::new(),
             }],
         },
     ];
@@ -75,6 +76,37 @@ fn a_tool_turn_is_an_assistant_call_then_its_tool_result() {
     // The most tokens in the field the wire names, only there.
     assert!(body.get("max_completion_tokens").is_some() && body.get("max_tokens").is_none());
     assert!(body.get("tool_choice").is_none());
+}
+
+#[test]
+fn a_tool_results_images_follow_its_tool_message_as_data_urls() {
+    let messages = vec![ModelMessage {
+        role: Role::User,
+        blocks: vec![Block::ToolResult {
+            tool_use_id: "c1".into(),
+            content: "the task".into(),
+            is_error: false,
+            images: vec![pcx_module_api::ToolImage {
+                workspace_id: "w".into(),
+                sha256: "ab".into(),
+                media_type: "image/png".into(),
+                data: b"png".to_vec(),
+            }],
+        }],
+    }];
+    let wire = Wire {
+        max_tokens: "max_tokens",
+        extra: Map::new(),
+    };
+    let body = body(&request(messages), &wire).unwrap();
+    assert_eq!(
+        body["messages"][1],
+        json!({ "role": "tool", "tool_call_id": "c1", "content": "the task" })
+    );
+    assert_eq!(
+        body["messages"][2]["content"][1],
+        json!({ "type": "image_url", "image_url": { "url": "data:image/png;base64,cG5n" } })
+    );
 }
 
 #[test]
