@@ -47,6 +47,23 @@ async fn eventually(mut check: impl AsyncFnMut() -> bool) {
     panic!("not within five seconds");
 }
 
+/// Keep `memory`'s one worker busy until the answer is dropped: a job whose
+/// record is still being written is at the head of its queue.
+fn busy_worker(memory: &Memory) -> oneshot::Sender<Result<(), String>> {
+    let (keeper, kept) = oneshot::channel();
+    let queued = Queued {
+        id: Uuid::new_v4(),
+        work: Work::Import {
+            staged: Uuid::new_v4(),
+            options: ImportOptions::default(),
+        },
+        transfer: memory.transfer.clone(),
+        kept,
+    };
+    assert!(memory.transfer.jobs.queue.send(queued).is_ok());
+    keeper
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_export_is_a_job_whose_file_is_read_while_kept() {
     let (memory, _dir) = rocksdb_memory().await;
@@ -184,6 +201,9 @@ async fn a_staged_import_is_imported_once_and_then_deleted() {
             .await,
         Err(TransferError::StagedNotFound(_))
     ));
+    // The import waits behind it, so the staged archive is still there when
+    // it is started again: a done import's is deleted.
+    let busy = busy_worker(&target);
     let job = target
         .transfer
         .start_import(person, staged.id, ImportOptions::default())
@@ -197,6 +217,7 @@ async fn a_staged_import_is_imported_once_and_then_deleted() {
             .await,
         Err(TransferError::AlreadyStarted { .. })
     ));
+    drop(busy);
     let done = target.transfer.jobs.wait(person, job.id).await.unwrap();
     let TransferState::Done(outcome) = done.state else {
         panic!("{:?}", done.state);
@@ -211,6 +232,14 @@ async fn a_staged_import_is_imported_once_and_then_deleted() {
     let store = &target.transfer.jobs.store;
     assert_eq!(store.staged(staged.id).await.unwrap(), None);
     assert!(store.read_file(staged.id).await.unwrap().is_none());
+    // Started again after that, there is no such staged import.
+    assert!(matches!(
+        target
+            .transfer
+            .start_import(person, staged.id, ImportOptions::default())
+            .await,
+        Err(TransferError::StagedNotFound(_))
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread")]
