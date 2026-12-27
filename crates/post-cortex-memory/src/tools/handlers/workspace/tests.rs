@@ -88,3 +88,79 @@ async fn each_person_has_their_own_user_card() {
         assert_eq!(card.text, text);
     }
 }
+
+/// `card` without a value is the project card, so it needs workspace_id;
+/// `user` is the user card without one. A typo in `role`, `kind` or `card`
+/// is refused naming the argument.
+#[tokio::test]
+async fn card_role_and_kind_must_name_their_values() {
+    let (memory, _dir) = crate::capabilities::test_support::rocksdb_memory().await;
+    let session = memory.sessions.create(None, None).await.unwrap();
+    let created = handle(
+        &memory,
+        serde_json::json!({ "action": "create", "name": "w", "description": "d" }),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let ws = created.data.unwrap()["workspace_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let err = handle(
+        &memory,
+        serde_json::json!({ "action": "get_card" }),
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.details.parameter.as_deref(), Some("workspace_id"));
+
+    handle(
+        &memory,
+        serde_json::json!({ "action": "get_card", "card": "user" }),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+
+    let err = handle(
+        &memory,
+        serde_json::json!({ "action": "get_card", "card": "usre", "workspace_id": ws }),
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.details.parameter.as_deref(), Some("card"));
+
+    let err = handle(
+        &memory,
+        serde_json::json!({
+            "action": "add_session", "workspace_id": ws,
+            "session_id": session.to_string(), "role": "admin",
+        }),
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.details.parameter.as_deref(), Some("role"));
+
+    let err = handle(
+        &memory,
+        serde_json::json!({
+            "action": "dismiss_radar_item", "workspace_id": ws,
+            "kind": "stale", "key": "x",
+        }),
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.details.parameter.as_deref(), Some("kind"));
+}

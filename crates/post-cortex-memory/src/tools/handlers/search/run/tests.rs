@@ -121,3 +121,30 @@ async fn a_search_withheld_by_the_plan_says_so() {
     );
     assert!(handle(&memory, search("free")).await.is_err());
 }
+
+/// `detail` is read on the search path without regard to case (`Full`,
+/// `SNIPPET`); a session search has no early return, so the value is checked
+/// there. Another value is refused naming the argument.
+#[tokio::test(flavor = "multi_thread")]
+async fn detail_is_read_without_regard_to_case() {
+    let backend = backends().await.into_iter().next().unwrap();
+    let memory = Memory::over_ports(
+        backend.ports(Some(hash_engine()), None),
+        embeddings_config(),
+    )
+    .await
+    .unwrap();
+    let session = memory.sessions.create(None, None).await.unwrap();
+    let search = |detail: &str| {
+        json!({
+            "query": "compaction",
+            "scope": "session",
+            "scope_id": session.to_string(),
+            "detail": detail,
+        })
+    };
+    assert!(handle(&memory, search("Full")).await.is_ok());
+    assert!(handle(&memory, search("SNIPPET")).await.is_ok());
+    let err = handle(&memory, search("whole")).await.unwrap_err();
+    assert_eq!(err.details.parameter.as_deref(), Some("detail"));
+}

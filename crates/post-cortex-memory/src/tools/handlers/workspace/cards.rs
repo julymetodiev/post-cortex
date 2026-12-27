@@ -13,6 +13,7 @@ use crate::tools::args::ManageWorkspaceRequest;
 use crate::tools::check;
 use crate::tools::handlers::Outcome;
 use crate::tools::reply;
+use crate::tools::wire::{CARD_USER, CARD_WORKSPACE};
 
 pub async fn handle(
     memory: &Memory,
@@ -84,8 +85,8 @@ fn card_scope(
     person: Option<uuid::Uuid>,
 ) -> Result<CardScope, Failure> {
     match req.card.as_deref().map(str::to_lowercase).as_deref() {
-        Some("user") => Ok(CardScope::user_of(person)),
-        None | Some("workspace") => {
+        Some(CARD_USER) => Ok(CardScope::user_of(person)),
+        None | Some(CARD_WORKSPACE) => {
             let raw = req.workspace_id.as_deref().ok_or_else(|| {
                 Failure::invalid(
                     "workspace_id is required for a project card (or set card: \"user\")",

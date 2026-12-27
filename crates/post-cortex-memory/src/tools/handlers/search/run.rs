@@ -70,16 +70,7 @@ pub async fn handle(memory: &Memory, params: Value) -> Outcome {
         }
     }
 
-    let snippets = match req.detail.as_deref() {
-        None | Some("snippet") => true,
-        Some("full") => false,
-        Some(other) => {
-            return Err(
-                Failure::invalid(format!("detail is snippet or full, not {other}"))
-                    .parameter("detail"),
-            );
-        }
-    };
+    let snippets = wire::detail(req.detail.as_deref())?;
     let options = SearchOptions {
         limit: Some(limit),
         date_range: wire::date_range(req.date_from.as_deref(), req.date_to.as_deref())?,

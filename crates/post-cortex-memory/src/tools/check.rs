@@ -153,11 +153,12 @@ pub fn action(value: &str, valid: &[&str], hint: &str) -> Result<(), Failure> {
 
 /// A session's role in a workspace.
 pub fn role(value: &str) -> Result<(), Failure> {
+    let valid = crate::tools::wire::list::<post_cortex_core::workspace::SessionRole>();
     one_of(
         "role",
         "role",
         value,
-        &["primary", "related", "dependency", "shared"],
+        &valid,
         "Valid session roles: primary (main session), related (related context), dependency (required context), shared (shared context)",
     )
 }

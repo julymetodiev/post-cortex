@@ -29,6 +29,9 @@ pub enum Corpus {
 }
 
 impl Corpus {
+    /// Every corpus, in the order the `sources` argument lists them.
+    pub const ALL: &'static [Corpus] = &[Self::Records, Self::Messages, Self::All];
+
     /// Whether a vector of `content_type` belongs to this corpus.
     pub fn admits(self, content_type: &str) -> bool {
         match self {
@@ -38,14 +41,19 @@ impl Corpus {
         }
     }
 
+    /// The wire name: `records`, `messages` or `all`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Records => "records",
+            Self::Messages => "messages",
+            Self::All => "all",
+        }
+    }
+
     /// Parse the lowercase name.
     pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "records" => Some(Self::Records),
-            "messages" => Some(Self::Messages),
-            "all" => Some(Self::All),
-            _ => None,
-        }
+        Self::ALL.iter().copied().find(|c| c.as_str() == s)
     }
 }
 

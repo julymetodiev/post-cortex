@@ -93,3 +93,36 @@ fn sources_modes_and_dates_are_strict() {
     assert!(date_range(Some("2024-01-01T00:00:00Z"), None).is_err());
     assert!(date_range(Some("x"), Some("2024-01-01T00:00:00Z")).is_err());
 }
+
+/// Every published `sources` and `mode` value parses back, in any case;
+/// `sources` absent or blank is `records`; an unknown value is refused.
+#[test]
+fn every_source_and_mode_parses_back() {
+    for name in corpora() {
+        assert_eq!(Corpus::parse(name).map(Corpus::as_str), Some(name));
+        let upper = name.to_uppercase();
+        assert_eq!(sources(Some(upper.as_str())).unwrap().as_str(), name);
+    }
+    assert_eq!(sources(None).unwrap(), Corpus::Records);
+    assert_eq!(sources(Some("  ")).unwrap(), Corpus::Records);
+    assert!(sources(Some("record")).is_err());
+
+    for name in modes() {
+        let parsed: SearchMode = name.parse().unwrap();
+        assert_eq!(parsed.as_str(), name);
+        assert_eq!(name.to_uppercase().parse::<SearchMode>().unwrap(), parsed);
+    }
+    assert!("slow".parse::<SearchMode>().is_err());
+}
+
+/// `detail` is `snippet` (the default) or `full`, in any case; another
+/// value is an invalid argument naming the field.
+#[test]
+fn detail_is_snippet_or_full_in_any_case() {
+    assert!(detail(None).unwrap());
+    assert!(detail(Some("SNIPPET")).unwrap());
+    assert!(!detail(Some("Full")).unwrap());
+    assert!(!detail(Some("full")).unwrap());
+    let err = detail(Some("whole")).unwrap_err();
+    assert_eq!(err.details.parameter.as_deref(), Some("detail"));
+}

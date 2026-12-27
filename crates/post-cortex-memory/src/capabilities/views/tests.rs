@@ -32,10 +32,23 @@ fn include_names_sections() {
         parse(&["Insights", "bogus", "decisions"]).unwrap().unwrap(),
         [SummarySection::Decisions, SummarySection::Insights]
     );
+    // All four are listed in the base order whatever order the caller gives.
+    assert_eq!(
+        parse(&["questions", "entities", "insights", "decisions"])
+            .unwrap()
+            .unwrap(),
+        [
+            SummarySection::Decisions,
+            SummarySection::Entities,
+            SummarySection::Questions,
+            SummarySection::Insights,
+        ]
+    );
     assert!(matches!(
         parse(&["bogus"]),
         Err(ViewsError::InvalidArgument(_))
     ));
+    assert!(matches!(parse(&[]), Err(ViewsError::InvalidArgument(_))));
 }
 
 /// One summary operation: each section keeps its own limit, insights only
