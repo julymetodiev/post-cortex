@@ -20,7 +20,8 @@ Valid values:
 - page: Read the stream oldest first from a position (from, limit); next_from is where the next page starts
 
 An agent keeps its turns whole: each with the turn it follows (parent) and its blocks (text,
-thinking, tool_use, tool_result); text is what search reads."#
+thinking, tool_use, tool_result); text is what search reads."#,
+        extend("enum" = crate::tools::operations::mcp_values("manage_messages"))
     )]
     pub action: String,
     /// The session whose stream it is.

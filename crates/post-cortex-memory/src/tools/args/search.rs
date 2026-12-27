@@ -7,6 +7,16 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+/// The `scope` values.
+fn scopes() -> Vec<&'static str> {
+    crate::tools::wire::SCOPES.to_vec()
+}
+
+/// The interaction types `interaction_type` filters on.
+fn interaction_types() -> Vec<&'static str> {
+    crate::tools::wire::list::<post_cortex_core::core::context_update::UpdateType>()
+}
+
 /// Request payload for the `semantic_search` tool.
 #[derive(Deserialize, JsonSchema, Debug)]
 pub struct SemanticSearchRequest {
@@ -15,7 +25,8 @@ pub struct SemanticSearchRequest {
     pub query: String,
     /// Search scope (`session`, `workspace`, or `global`).
     #[schemars(
-        description = r#"session, workspace or global (default). session and workspace need scope_id."#
+        description = r#"session, workspace or global (default). session and workspace need scope_id."#,
+        extend("enum" = scopes())
     )]
     pub scope: Option<String>,
     /// UUID identifying the session or workspace to search.
@@ -32,7 +43,8 @@ pub struct SemanticSearchRequest {
     pub date_to: Option<String>,
     /// Filter results to these interaction types.
     #[schemars(
-        description = r#"Only these types: qa, decision_made, problem_solved, code_change, requirement_added, concept_defined."#
+        description = r#"Only these types: qa, decision_made, problem_solved, code_change, requirement_added, concept_defined."#,
+        extend("items" = crate::tools::wire::item_enum(interaction_types()))
     )]
     pub interaction_type: Option<Vec<String>>,
     /// Temporal decay factor favouring recent content.
@@ -42,12 +54,14 @@ pub struct SemanticSearchRequest {
     pub recency_bias: Option<f32>,
     /// Ranking effort: `fast`, `local` or `accurate`.
     #[schemars(
-        description = r#"Ranking effort (default set by the server): fast (vector + keyword fused, ~40 ms), local (plus the server's local cross-encoder, ~1 s on CPU; the cloud has none), accurate (plus the Voyage reranker where every workspace searched allows it, ~0.5 s; else the local one, if any). A search not reranked says why (rerank_skipped)."#
+        description = r#"Ranking effort (default set by the server): fast (vector + keyword fused, ~40 ms), local (plus the server's local cross-encoder, ~1 s on CPU; the cloud has none), accurate (plus the Voyage reranker where every workspace searched allows it, ~0.5 s; else the local one, if any). A search not reranked says why (rerank_skipped)."#,
+        extend("enum" = crate::tools::wire::modes())
     )]
     pub mode: Option<String>,
     /// What to search: `records`, `messages` or `all`.
     #[schemars(
-        description = r#"What to search (default records): records (the structured context), messages (captured conversation turns, each with the turns around it) or all. Use messages for what was said but never logged as a record."#
+        description = r#"What to search (default records): records (the structured context), messages (captured conversation turns, each with the turns around it) or all. Use messages for what was said but never logged as a record."#,
+        extend("enum" = crate::tools::wire::corpora())
     )]
     pub sources: Option<String>,
     /// Only results by this author.
@@ -77,7 +91,9 @@ pub struct SemanticSearchRequest {
 - snippet: a long text as its passage around the query's words (about 400 characters, with full_chars, its whole length), a short one whole
 - full: every text whole, and the records and turns around each hit (neighbour_of)
 
-Read one result whole: a record (UUID content_id) with query_conversation_context query_type record, a message (message:<seq>) with manage_messages page, an entity (entity:<name>) with get_entity_context, a document with manage_document get."#)]
+Read one result whole: a record (UUID content_id) with query_conversation_context query_type record, a message (message:<seq>) with manage_messages page, an entity (entity:<name>) with get_entity_context, a document with manage_document get."#,
+        extend("enum" = crate::tools::wire::DETAILS)
+    )]
     pub detail: Option<String>,
     /// Form A: single JSONPath expression. The matched value is returned
     /// directly instead of the full response payload.

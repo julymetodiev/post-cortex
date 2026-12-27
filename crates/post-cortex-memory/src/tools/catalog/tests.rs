@@ -92,6 +92,181 @@ fn the_write_closed_sets_are_the_domain_enums() {
     );
 }
 
+/// The tools' selector arguments enumerate the operation table's routes: the
+/// `enum` a model reads is the table's list for the tool, never a copy, and
+/// every value has an operation to reach.
+#[test]
+fn the_selector_enums_are_the_operation_table() {
+    let catalog = ToolCatalog::build().unwrap();
+    for tool in catalog.tools() {
+        for field in ["action", "query_type"] {
+            let Some(property) = tool.input_schema["properties"].get(field) else {
+                continue;
+            };
+            assert_eq!(
+                crate::tools::operations::selector(&tool.name),
+                Some(field),
+                "{} publishes {field} but the table has no selector",
+                tool.name
+            );
+            let values = crate::tools::operations::mcp_values(&tool.name);
+            assert_eq!(property["type"], "string", "{}: {field}", tool.name);
+            assert_names(&property["enum"], &format!("{}.{field}", tool.name));
+            assert_eq!(property["enum"], strings(&values), "{}: {field}", tool.name);
+            for value in &values {
+                assert!(
+                    crate::tools::operations::mcp_operation(&tool.name, Some(*value)).is_some(),
+                    "{}: {field} {value} has no route",
+                    tool.name
+                );
+            }
+        }
+    }
+    let query_types = crate::tools::operations::mcp_values("query_conversation_context");
+    for pair in [
+        ("related_entities", "find_related_entities"),
+        ("entity_context", "get_entity_context"),
+    ] {
+        for name in [pair.0, pair.1] {
+            assert!(
+                query_types.contains(&name),
+                "query_type {name}: {query_types:?}"
+            );
+        }
+    }
+}
+
+fn strings<T: AsRef<str>>(values: &[T]) -> Value {
+    Value::Array(values.iter().map(|v| Value::from(v.as_ref())).collect())
+}
+
+/// `value` is a non-empty array of distinct strings.
+fn assert_names(value: &Value, what: &str) {
+    let items = value
+        .as_array()
+        .unwrap_or_else(|| panic!("{what}: not an array: {value}"));
+    assert!(!items.is_empty(), "{what}: empty");
+    let mut names = std::collections::HashSet::new();
+    for item in items {
+        let name = item
+            .as_str()
+            .unwrap_or_else(|| panic!("{what}: not a string: {item}"));
+        assert!(names.insert(name), "{what}: {name} twice");
+    }
+}
+
+/// The other closed sets are their sources' lists too: a value added to the
+/// enum, the corpus, the search mode or the summary section is in the
+/// published `enum` at once, with no second copy to keep in step. The two
+/// list arguments carry the `enum` on their `items` (a string), not on the
+/// array itself.
+#[test]
+fn the_other_closed_sets_are_their_sources() {
+    use crate::capabilities::SummarySection;
+    use crate::tools::wire;
+    use post_cortex_core::core::context_update::UpdateType;
+    use post_cortex_core::core::dismissal::RadarItemKind;
+    use post_cortex_core::workspace::SessionRole;
+
+    let catalog = ToolCatalog::build().unwrap();
+    let props = |tool: &str| -> Value {
+        catalog
+            .tools()
+            .iter()
+            .find(|t| t.name == tool)
+            .unwrap_or_else(|| panic!("no {tool} in the catalog"))
+            .input_schema["properties"]
+            .clone()
+    };
+    let search = props("semantic_search");
+    let assembly = props("assemble_context");
+    let workspace = props("manage_workspace");
+    let summary = props("get_structured_summary");
+
+    for property in [
+        &search["scope"],
+        &search["sources"],
+        &search["mode"],
+        &search["detail"],
+        &assembly["sources"],
+        &workspace["role"],
+        &workspace["card"],
+        &workspace["kind"],
+    ] {
+        assert_eq!(property["type"], "string", "{property}");
+    }
+    let rows = [
+        (
+            "semantic_search.scope",
+            &search["scope"]["enum"],
+            strings(wire::SCOPES),
+        ),
+        (
+            "semantic_search.sources",
+            &search["sources"]["enum"],
+            strings(&wire::corpora()),
+        ),
+        (
+            "semantic_search.mode",
+            &search["mode"]["enum"],
+            strings(&wire::modes()),
+        ),
+        (
+            "semantic_search.detail",
+            &search["detail"]["enum"],
+            strings(wire::DETAILS),
+        ),
+        (
+            "semantic_search.interaction_type",
+            &search["interaction_type"]["items"]["enum"],
+            strings(&wire::list::<UpdateType>()),
+        ),
+        (
+            "assemble_context.sources",
+            &assembly["sources"]["enum"],
+            strings(&wire::corpora()),
+        ),
+        (
+            "manage_workspace.role",
+            &workspace["role"]["enum"],
+            strings(&wire::list::<SessionRole>()),
+        ),
+        (
+            "manage_workspace.card",
+            &workspace["card"]["enum"],
+            strings(wire::CARDS),
+        ),
+        (
+            "manage_workspace.kind",
+            &workspace["kind"]["enum"],
+            strings(&wire::list::<RadarItemKind>()),
+        ),
+        (
+            "get_structured_summary.include",
+            &summary["include"]["items"]["enum"],
+            strings(&SummarySection::include_names()),
+        ),
+    ];
+    for (what, published, source) in rows {
+        assert_names(published, what);
+        assert_eq!(published, &source, "{what}");
+    }
+    for (what, property) in [
+        (
+            "semantic_search.interaction_type",
+            &search["interaction_type"],
+        ),
+        ("get_structured_summary.include", &summary["include"]),
+    ] {
+        assert_eq!(property["type"], "array", "{what}: {property}");
+        assert!(
+            property.get("enum").is_none(),
+            "{what}: enum on the array itself: {property}"
+        );
+        assert_eq!(property["items"]["type"], "string", "{what}: {property}");
+    }
+}
+
 /// What the validator refuses, the schema must not offer. A write without
 /// entities or relations is invalid (`records::validate::request`), so the
 /// schema marks both required and asks for at least one — and, since a

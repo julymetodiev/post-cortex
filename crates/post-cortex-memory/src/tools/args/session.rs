@@ -20,7 +20,9 @@ pub struct SessionRequest {
 - delete (session_id): the session and its updates, for good
 - delete_message (session_id, seq): one captured turn; records derived from it keep its id
 - delete_messages (session_id): every captured turn; records stay
-- resolve_project (key, name; workspace): find or create the project's workspace and session; the same key always gives the same ones"#)]
+- resolve_project (key, name; workspace): find or create the project's workspace and session; the same key always gives the same ones"#,
+        extend("enum" = crate::tools::operations::mcp_values("session"))
+    )]
     pub action: String,
     /// Session name (used by `create`, `update_metadata` and `resolve_project`).
     #[schemars(

@@ -22,7 +22,9 @@ Valid values:
 - forget: Retire a record that no longer holds: it stops being valid now but stays in the history
   (search shows its end date). Requires entry_id.
 - purge: Erase a record and everything derived from it (embedding, full-text entry, entities and edges
-  only it introduced), e.g. for GDPR erasure. Cannot be undone. Requires entry_id."#)]
+  only it introduced), e.g. for GDPR erasure. Cannot be undone. Requires entry_id."#,
+        extend("enum" = crate::tools::operations::mcp_values("manage_entity"))
+    )]
     pub action: String,
     /// Session UUID that contains the target entity or update.
     #[schemars(description = r#"UUID of the session holding the entity or update."#)]
