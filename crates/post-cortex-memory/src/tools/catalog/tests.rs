@@ -99,16 +99,16 @@ fn the_write_closed_sets_are_the_domain_enums() {
 fn the_selector_enums_are_the_operation_table() {
     let catalog = ToolCatalog::build().unwrap();
     for tool in catalog.tools() {
+        let selector = crate::tools::operations::selector(&tool.name);
         for field in ["action", "query_type"] {
-            let Some(property) = tool.input_schema["properties"].get(field) else {
-                continue;
-            };
+            let property = tool.input_schema["properties"].get(field);
             assert_eq!(
-                crate::tools::operations::selector(&tool.name),
-                Some(field),
-                "{} publishes {field} but the table has no selector",
+                property.is_some(),
+                selector == Some(field),
+                "{}: {field} presence disagrees with selector {selector:?}",
                 tool.name
             );
+            let Some(property) = property else { continue };
             let values = crate::tools::operations::mcp_values(&tool.name);
             assert_eq!(property["type"], "string", "{}: {field}", tool.name);
             assert_names(&property["enum"], &format!("{}.{field}", tool.name));
