@@ -4,11 +4,15 @@
 //! Related content, the retrieval graph's records and candidates, and
 //! vector counts.
 
+use std::cell::LazyCell;
+use std::collections::HashMap;
+
 use crate::content_vectorizer::ContentVectorizer;
 use crate::content_vectorizer::types::{
     CHUNK_PARENT_KEY, ContentKind, HitSource, SearchOptions, SemanticSearchResult,
     VectorizationStats,
 };
+use crate::content_vectorizer::vector_text::extract_text_from_update;
 use post_cortex_core::graph::retrieval_graph::{self, GraphRecord};
 use post_cortex_core::session::active_session::ActiveSession;
 use post_cortex_ports::error::Result;
@@ -53,21 +57,31 @@ impl ContentVectorizer {
     }
 
     /// The session's update vectors as retrieval-graph records: content id,
-    /// the terms and entity names stored in the vector's metadata. Vectors
-    /// stored before terms were get them extracted from their text.
+    /// the terms and entity names stored in the vector's metadata. Rebuild
+    /// outdated or missing terms from the full record when building the graph.
     ///
     /// # Errors
     /// The index could not be read.
-    pub async fn graph_records(&self, session_id: Uuid) -> Result<Vec<GraphRecord<String>>> {
+    pub async fn graph_records(&self, session: &ActiveSession) -> Result<Vec<GraphRecord<String>>> {
         let records: Vec<String> = ContentKind::ALL
             .iter()
             .filter(|kind| kind.is_record())
             .map(|kind| kind.as_str().to_string())
             .collect();
-        Ok(self
+        let entries = self
             .index()
-            .entries(&session_id.to_string(), &EntrySelect::Kinds(records))
-            .await?
+            .entries(&session.id().to_string(), &EntrySelect::Kinds(records))
+            .await?;
+        // Index the snapshot once only if an older vector needs it. Looking
+        // up each record by scanning the session would be quadratic.
+        let updates = LazyCell::new(|| {
+            session
+                .records()
+                .iter()
+                .map(|u| (u.id, u.as_ref()))
+                .collect::<HashMap<_, _>>()
+        });
+        Ok(entries
             .into_iter()
             .map(|e| e.meta)
             // Updates, not chunks: the first chunk carries the whole update's
@@ -78,7 +92,15 @@ impl ContentVectorizer {
                     Some(joined) => retrieval_graph::split_keys(joined)
                         .map(String::from)
                         .collect(),
-                    None => retrieval_graph::terms(&m.text),
+                    None => {
+                        // m.text can be just the first chunk. Use it only if
+                        // the vector has no matching record in this snapshot.
+                        let text = Uuid::try_parse(&m.id)
+                            .ok()
+                            .and_then(|id| updates.get(&id))
+                            .map(|update| extract_text_from_update(update));
+                        retrieval_graph::terms(text.as_deref().unwrap_or(&m.text))
+                    }
                 };
                 let entities = m
                     .metadata

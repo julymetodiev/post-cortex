@@ -262,7 +262,7 @@ async fn update_vectors_carry_graph_terms_and_entities() {
     let (v, _) = vectorizer().await;
     v.vectorize_session(&session, &marks).await.unwrap();
 
-    let records = v.graph_records(session.id()).await.unwrap();
+    let records = v.graph_records(&session).await.unwrap();
     assert_eq!(records.len(), 42, "entity vectors are not records");
     let adopted = records
         .iter()
@@ -292,6 +292,49 @@ async fn update_vectors_carry_graph_terms_and_entities() {
         ranked.contains(&id_of("Biscuit chewed the sofa yesterday")),
         "second hop"
     );
+}
+
+/// A v1 stem in a later chunk must still seed the graph after upgrading.
+#[tokio::test]
+async fn legacy_graph_terms_are_rebuilt_from_the_whole_record() {
+    use post_cortex_core::graph::retrieval_graph::{RetrievalGraph, TERMS_KEY};
+    use post_cortex_ports::EntrySelect;
+
+    let mut session = session_with(&[("rotation schedule", "gateway")]).await;
+    let mut old = update("design notes", "gateway");
+    old.content.description = format!("{}internal endpoint", "ordinary sentence. ".repeat(100));
+    let id = old.id.to_string();
+    session.apply_record(old);
+    let (v, _) = vectorizer().await;
+    v.vectorize_session(&session, &VectorizedIds::default())
+        .await
+        .unwrap();
+
+    let mut entries = v
+        .index()
+        .entries(
+            &session.id().to_string(),
+            &EntrySelect::ContentIds(vec![id.clone()]),
+        )
+        .await
+        .unwrap();
+    assert!(entries.len() > 1);
+    let first = entries.iter_mut().find(|e| e.meta.id == id).unwrap();
+    assert!(!first.meta.text.contains("internal"));
+    let metadata = &mut first.meta.metadata;
+    let current = metadata.remove(TERMS_KEY).unwrap();
+    assert!(current.lines().any(|term| term == "internal"));
+    metadata.insert("terms".into(), current.replace("internal", "intern"));
+    v.index().upsert(entries).await.unwrap();
+
+    let records = v.graph_records(&session).await.unwrap();
+    assert_eq!(records.len(), 2);
+    let rebuilt = records.iter().find(|r| r.id == id).unwrap();
+    assert!(rebuilt.terms.contains("internal"));
+    assert!(!rebuilt.terms.contains("intern"));
+    let ranked = RetrievalGraph::build(records, &[]).rank("internal", 2);
+    assert_eq!(ranked.first(), Some(&id));
+    assert_eq!(ranked.len(), 2, "second hop through gateway");
 }
 
 /// BM25 comes from the vector DB's in-memory index, scoped to the session.

@@ -422,7 +422,7 @@ impl Search {
             Some(graph) => graph,
             None => {
                 let records = vectorizer
-                    .graph_records(session_id)
+                    .graph_records(session)
                     .await
                     .map_err(SearchError::from)?;
                 let graph = Arc::new(RetrievalGraph::build(

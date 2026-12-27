@@ -74,9 +74,9 @@ pub fn terms(text: &str) -> HashSet<String> {
     out
 }
 
-/// Metadata key under which a record's [`terms`] are stored with its
-/// embedding, joined by [`join_keys`].
-pub const TERMS_KEY: &str = "terms";
+/// A record's [`terms`], joined by [`join_keys`]. Bump the key when stemming
+/// changes. The old `terms` key holds incompatible rust-stemmers 1.x stems.
+pub const TERMS_KEY: &str = "terms_v2";
 /// Metadata key under which the names of the entities the agent attached to
 /// a record are stored with its embedding, joined by [`join_keys`].
 pub const ENTITIES_KEY: &str = "entities";
