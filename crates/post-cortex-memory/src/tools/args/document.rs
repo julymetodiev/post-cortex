@@ -23,7 +23,9 @@ Valid values:
 
 Only the module that declares a kind (board/task) writes and deletes its documents; anyone who
 reads the workspace reads them. put needs the version you read (0 for a new document); if someone
-changed it since, nothing is written and the latest version comes back so you can decide again."#)]
+changed it since, nothing is written and the latest version comes back so you can decide again."#,
+        extend("enum" = crate::tools::operations::mcp_values("manage_document"))
+    )]
     pub action: String,
     /// The workspace the documents live in.
     #[schemars(description = "Workspace ID (36-char UUID) the documents live in. Required.")]

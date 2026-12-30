@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use pcx_http::HttpModule;
 
+use pcx_module_alloc as _;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let public_only = std::env::args().any(|a| a == HttpModule::PUBLIC_ONLY);

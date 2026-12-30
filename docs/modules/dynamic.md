@@ -273,7 +273,10 @@ probes (below).
     it past the limit (its failure names the limit, its breaker counts it), V8 gets
     `--max-old-space-size`, and the pot's total is a hard limit from Nomad (`racct`). `rctl` is
     refused inside a pot, and `RLIMIT_AS` stops V8 from starting, so neither is per module. Until
-    the reading sees it, a burst presses only the other modules of its pot;
+    the reading sees it, a burst presses only the other modules of its pot. A Rust module's
+    process returns what it frees at once (`pcx-module-alloc`: jemalloc on Linux, without a decay;
+    owner 2026-12-29), so its RSS is what it uses: glibc kept 182 MB of freed memory in the
+    workflow module's per-thread arenas with 14 MB in use, and it was killed for it;
   - *time per call*, default 10 s: the call's deadline. CPU time per call cannot be read on a
     process that serves calls at once, so a call past its deadline fails, and repeated failures
     open the breaker and restart the process;

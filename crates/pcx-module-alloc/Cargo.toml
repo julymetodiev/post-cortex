@@ -1,0 +1,20 @@
+[package]
+name = "pcx-module-alloc"
+version = "0.7.5"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "The allocator of a pcx module's process: on Linux jemalloc, returning freed memory at once."
+keywords = ["pcx", "module", "allocator"]
+categories = ["memory-management"]
+documentation = "https://docs.rs/pcx-module-alloc"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# rdst (through tokenizers) names 0.5.4 and cargo links one jemalloc only
+# (scripts/deps-exceptions.txt).
+tikv-jemallocator = "0.5.4"
+
+[lints]
+workspace = true

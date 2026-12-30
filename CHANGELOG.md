@@ -5,6 +5,49 @@ All notable changes to Post-Cortex will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.29] - 2026-12-29
+
+### Changed
+
+- **The tools' schemas list their closed sets**: `action`, `query_type`, `scope`, `sources`,
+  `mode`, `detail`, `interaction_type`, `role`, `card`, `kind` and `include` publish their values
+  as `enum`, from the lists the server reads them by, so a model sees what is accepted.
+  `detail` is read in any case, as the others are (#20, by Maxim Gavrilenko).
+- **Every dependency at its latest release**, SurrealDB's SDK 4.1.5 and rmcp 3.17 among
+  them (#21, by Maxim Gavrilenko); rust-stemmers stays at 1.3, whose stems are those stored.
+- **The DeepSeek Harness plugin requires dsh 0.4** (`>=0.4.0-rc.1 <0.5.0-0`) and Cordis 4.3
+  (#21, by Maxim Gavrilenko).
+
+### Fixed
+
+- **A model provider that could not be reached at the start is asked again**: its list of models
+  was asked for once, so a server that started before its network had only the built-in models
+  until its next restart, and a workflow that named another failed with "no running provider
+  serves the model". It is now asked again after one second, then at growing intervals up to a
+  minute, until it answers; a refused key is not asked again.
+- **The example of a model provider's endpoint works**: it lacked `/chat/completions`, and a
+  provider set as it was written listed only its built-in models and answered nothing.
+- **The list of models is the providers' current one**: the host kept the copy a module's process
+  gave at its start.
+- **A workflow's step has its whole timeout after a long wait**: a run's calls shared one hour
+  from its start, and past it each was cut at 30 seconds, so a step after an approval that waited
+  longer failed when it was slow (a post through the browser). Each attempt's call now counts its
+  own timeout, and a call whose deadline passed is refused instead of given the default one.
+- **A module's process on Linux gives back the memory it frees**: glibc kept it, so the workflow
+  module reached its 256 MB limit with 14 MB in use and was killed as its runs began. The modules'
+  processes now run on jemalloc (`pcx-module-alloc`).
+
+- **What came before a compaction survives it** (Claude Code plugin): the hook puts back the last
+  turns, not only the rules, and with capture on says that the whole conversation is in
+  post-cortex. Claude Code's summary of a compacted conversation is no longer captured as a
+  message of the person, and the Stop check still sees the work done before it in the turn.
+- **A proposal is recorded before it waits for an answer** (Claude Code plugin): the Stop check
+  asks once for a record of a turn that ends with a proposal and recorded nothing.
+
+### Security
+
+- `ammonia` 4.2.8, which SurrealDB brings: 4.2.7 fixed RUSTSEC-2026-0716.
+
 ## [0.7.28] - 2026-12-22
 
 ### Changed

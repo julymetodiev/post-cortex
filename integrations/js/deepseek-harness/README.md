@@ -29,7 +29,7 @@ dsh plugin --profile <name> add @post-cortex/dsh
 ```
 
 The package declares `dsh.bundle`, so it activates as a configuration layer
-(`cordis.patch.yml`, one row: the plugin). Requires dsh `>=0.2.1-rc.2 <0.3.0`
+(`cordis.patch.yml`, one row: the plugin). Requires dsh `>=0.4.0-rc.1 <0.5.0-0`
 (`engines.dsh`) and Node `^22.19.0 || >=24.0.0`.
 
 Settings live in `hosts.dsh` of `~/.post-cortex/config.json`:

@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use pcx_workflow::WorkflowModule;
 
+use pcx_module_alloc as _;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     pcx_module_api::main(

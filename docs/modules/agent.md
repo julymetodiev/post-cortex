@@ -50,12 +50,16 @@ Part of the specification (`docs/ARCHITECTURE.md`, LAW rule 2): section 7, the a
     131,072 tokens. A provider begins its listing at `start` and lists in the background (owner
     2026-11-01): a start does not wait on the provider's API, so a tenant loads in the time of
     its other modules; until the listing is in, its models are its table's
-    (`pcx_module_api::model::Listed`). A listing that fails (the API down) leaves the
-    table's models; a refused key fails the listing, logged and answered by `Models` with
+    (`pcx_module_api::model::Listed`). A listing that fails (the API down, no
+    network yet) leaves the table's models and is asked again until it is in, after 1 s doubling
+    to 60 s (owner 2026-12-23: a host that booted before its network served the table's models
+    alone until its next restart); a refused key is not asked again: it fails the listing, logged and answered by `Models` with
     `settled` (the listing's error, the key as its field), and the provider's calls fail as
     `Unauthorized`. A process provider is listed again once it started (its listing at launch
-    had no key), and once more when its listing is in (`ModelsRequest.settled`, in the
-    background).
+    had no key), and once more when its API was asked (`ModelsRequest.settled`, in the
+    background); a list of the models (`Host.ListModels`, `Agent/Models`) and a request for a
+    model not listed ask it again, so a listing that came in later is seen (a list waits 2 s
+    at most, then has the models last known).
   - *The providers* (owner 2026-11-09: every provider in one module, not a module for each):
     one module, `models` (`pcx-models`, kind `model_provider`, the `network` grant), whose
     settings (`pcx.models.v1.ModelsConfig`) have a section for each provider (`openrouter`,

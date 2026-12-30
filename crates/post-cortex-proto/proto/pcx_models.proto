@@ -24,6 +24,8 @@ message ModelsConfig {
 message Keyed {
   // Its API key; unset: the provider is off.
   string api_key = 1 [(pcx.module.v1.setting) = { title: "API key", secret: true }];
-  // Its API's URL; empty: the provider's own.
-  string endpoint = 2 [(pcx.module.v1.setting) = { title: "Endpoint", pattern: "https?://\\S+", example: "https://api.z.ai/api/coding/paas/v4" }];
+  // Its API's URL, for a provider of chat completions the whole one its
+  // requests go to (its listing is `models` beside it); empty: the
+  // provider's own.
+  string endpoint = 2 [(pcx.module.v1.setting) = { title: "Endpoint", pattern: "https?://\\S+", example: "https://api.z.ai/api/coding/paas/v4/chat/completions" }];
 }

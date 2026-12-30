@@ -13,7 +13,7 @@ mod turn;
 mod write;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use board::{ADD_TASK, DECIDE, GET_TASK, approved, declined};
 use pcx_expr::Value as Expr;
@@ -32,6 +32,10 @@ use crate::service::engine::{Engine, Input, Start, written, written_map};
 /// A block's attempt's timeout when it names none.
 const TIMEOUT: Duration = Duration::from_secs(600);
 
+/// What a call's deadline has past its attempt's timeout: the engine ends
+/// the attempt, and the deadline what is left of the call in the host.
+const PAST_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// What a run's attempts are done with.
 pub struct Actor {
     /// The engine.
@@ -40,7 +44,9 @@ pub struct Actor {
     pub workflow: Workflow,
     /// What it reaches.
     pub catalog: Catalog,
-    /// The scope it acts in.
+    /// Who it acts as and where. A run waits for days, so its calls are not
+    /// made in this scope but in one of their own deadline
+    /// ([`Actor::within`]).
     pub scope: Scope,
     /// The run's id.
     pub run: String,
@@ -123,13 +129,14 @@ impl Actor {
                 }
                 let key = (effect == Effect::External)
                     .then(|| format!("{}:{}/{}:{}", self.run, act.at, act.block, act.attempt));
+                let scope = self.within(self.limit(&act));
                 let called = self
                     .timed(
                         &act,
                         self.engine
                             .ports
                             .tools
-                            .call(&self.scope, path, request, key.as_deref()),
+                            .call(&scope, path, request, key.as_deref()),
                     )
                     .await;
                 let end = match called {
@@ -155,16 +162,14 @@ impl Actor {
                     return self.write(Some(started), &act, None, Some(end), None).await;
                 }
                 let schema = pcx_expr::schema::json_schema(output);
+                let scope = self.within(self.limit(&act));
                 let asked = self
                     .timed(
                         &act,
-                        self.engine.ports.models.answer(
-                            &self.scope,
-                            model,
-                            system,
-                            prompt,
-                            &schema,
-                        ),
+                        self.engine
+                            .ports
+                            .models
+                            .answer(&scope, model, system, prompt, &schema),
                     )
                     .await;
                 let end = match asked {
@@ -358,16 +363,29 @@ impl Actor {
         }
     }
 
+    /// How long an attempt of `act` may take: its block's timeout.
+    fn limit(&self, act: &Act) -> Duration {
+        block(self.workflow.graph.as_ref(), &act.block)
+            .and_then(|b| b.timeout)
+            .and_then(|t| Duration::try_from(t).ok())
+            .unwrap_or(TIMEOUT)
+    }
+
+    /// The scope of a call made now that may take `limit`.
+    fn within(&self, limit: Duration) -> Scope {
+        Scope {
+            deadline: Instant::now() + limit + PAST_TIMEOUT,
+            ..self.scope.clone()
+        }
+    }
+
     /// `call` within `act`'s block's timeout: its failure as a step's.
     async fn timed<T>(
         &self,
         act: &Act,
         call: impl std::future::Future<Output = Result<T, ModuleError>>,
     ) -> Result<T, Failure> {
-        let limit = block(self.workflow.graph.as_ref(), &act.block)
-            .and_then(|b| b.timeout)
-            .and_then(|t| Duration::try_from(t).ok())
-            .unwrap_or(TIMEOUT);
+        let limit = self.limit(act);
         match tokio::time::timeout(limit, call).await {
             Ok(Ok(done)) => Ok(done),
             Ok(Err(e)) => Err(failure(e.kind.name(), &e.message)),

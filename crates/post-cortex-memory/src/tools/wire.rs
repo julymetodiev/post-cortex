@@ -82,14 +82,34 @@ pub fn lookup<T: WireName>(value: &str) -> Option<T> {
         .cloned()
 }
 
+/// The wire names of `T`, as a published schema's `enum` lists them.
+#[must_use]
+pub fn list<T: WireName>() -> Vec<&'static str> {
+    T::all().iter().map(|v| v.wire()).collect()
+}
+
 /// The wire names of `T`, comma-separated.
 #[must_use]
 pub fn names<T: WireName>() -> String {
-    T::all()
-        .iter()
-        .map(|v| v.wire())
-        .collect::<Vec<_>>()
-        .join(", ")
+    list::<T>().join(", ")
+}
+
+/// The `sources` values: the corpora of [`Corpus::ALL`].
+#[must_use]
+pub fn corpora() -> Vec<&'static str> {
+    Corpus::ALL.iter().map(|c| c.as_str()).collect()
+}
+
+/// The schema of an array's `items`: a string, one of `values`.
+#[must_use]
+pub fn item_enum(values: Vec<&'static str>) -> serde_json::Value {
+    serde_json::json!({"type": "string", "enum": values})
+}
+
+/// The `mode` values: the modes of [`SearchMode::ALL`].
+#[must_use]
+pub fn modes() -> Vec<&'static str> {
+    SearchMode::ALL.iter().map(|m| m.as_str()).collect()
 }
 
 /// The variant `value` names; `field` names the argument in the error.
@@ -234,6 +254,37 @@ pub fn update_meta(
 /// The search scopes.
 pub const SCOPES: &[&str] = &["session", "workspace", "global"];
 
+/// The default `detail`: each result's snippet.
+pub const DETAIL_SNIPPET: &str = "snippet";
+/// The whole text of each result and the records and turns around it.
+pub const DETAIL_FULL: &str = "full";
+/// Both values of `detail`, as the published `enum` lists them.
+pub const DETAILS: &[&str] = &[DETAIL_SNIPPET, DETAIL_FULL];
+
+/// The `card` target names: the project card of a workspace (the default)
+/// or the user card.
+pub const CARD_WORKSPACE: &str = "workspace";
+/// The user card target of `card`.
+pub const CARD_USER: &str = "user";
+/// Both card targets, as the published `enum` lists them.
+pub const CARDS: &[&str] = &[CARD_WORKSPACE, CARD_USER];
+
+/// Whether `detail` asks for snippets (the default) rather than the whole
+/// text and its neighbours.
+///
+/// # Errors
+/// Another value.
+pub fn detail(value: Option<&str>) -> Result<bool, Failure> {
+    match value.map(|v| v.to_lowercase()).as_deref() {
+        None | Some(DETAIL_SNIPPET) => Ok(true),
+        Some(DETAIL_FULL) => Ok(false),
+        Some(other) => Err(Failure::invalid(format!(
+            "detail is {DETAIL_SNIPPET} or {DETAIL_FULL}, not {other}"
+        ))
+        .parameter("detail")),
+    }
+}
+
 /// A search scope name (`session`, `workspace`, `global`), lowercased.
 ///
 /// # Errors
@@ -287,7 +338,8 @@ pub fn sources(sources: Option<&str>) -> Result<Corpus, Failure> {
         None | Some("") => Ok(Corpus::default()),
         Some(s) => Corpus::parse(&s.to_lowercase()).ok_or_else(|| {
             Failure::invalid(format!(
-                "Invalid sources '{s}': expected 'records', 'messages' or 'all'"
+                "Invalid sources '{s}': expected one of {}",
+                corpora().join(", ")
             ))
             .parameter("sources")
         }),

@@ -175,7 +175,11 @@ async fn the_agent_reaches_each_model_through_its_provider() {
     let expected = [("glm", "zai"), ("big", "its api"), ("small", "its api")]
         .map(|(id, by)| (id.to_string(), by.to_string()));
     assert_eq!(listed, expected);
-    assert_eq!(host.models(), models.models());
+    // A list asks the providers again: a listing that came in since is in it.
+    let now = host.models().await;
+    let ids: Vec<&str> = now.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["glm", "big", "small", "late-one"]);
+    assert_eq!(models.listed().await.unwrap(), now);
     // A model not listed yet is served once its provider's listing is in.
     for (model, by) in [
         ("glm", "zai"),

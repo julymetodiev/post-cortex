@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use pcx_module_alloc as _;
+
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     pcx_module_api::main(

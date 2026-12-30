@@ -349,18 +349,33 @@ pub enum SearchMode {
     Accurate,
 }
 
+impl SearchMode {
+    /// Every mode, in the order the `mode` argument lists them.
+    pub const ALL: &'static [Self] = &[Self::Fast, Self::Local, Self::Accurate];
+
+    /// The wire name: `fast`, `local` or `accurate`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Local => "local",
+            Self::Accurate => "accurate",
+        }
+    }
+}
+
 impl std::str::FromStr for SearchMode {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_ascii_lowercase().as_str() {
-            "fast" => Ok(Self::Fast),
-            "local" => Ok(Self::Local),
-            "accurate" => Ok(Self::Accurate),
-            other => Err(format!(
-                "unknown search mode '{other}' (expected fast, local or accurate)"
-            )),
-        }
+        let other = s.to_ascii_lowercase();
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|m| m.as_str() == other.as_str())
+            .ok_or_else(|| {
+                format!("unknown search mode '{other}' (expected fast, local or accurate)")
+            })
     }
 }
 

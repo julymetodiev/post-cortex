@@ -44,7 +44,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "ts-proto": "2.25.5",
+    "ts-proto": "2.25.14",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   }

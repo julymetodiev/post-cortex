@@ -32,6 +32,17 @@ pub enum SummarySection {
 }
 
 impl SummarySection {
+    /// Every section, in the fixed order a summary lists them.
+    pub const ALL: &'static [Self] = &[
+        Self::Decisions,
+        Self::Entities,
+        Self::Questions,
+        Self::Insights,
+    ];
+
+    /// The `all` of `include`: every section.
+    pub const ALL_NAME: &'static str = "all";
+
     /// The wire name of the section.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -43,10 +54,19 @@ impl SummarySection {
         }
     }
 
-    /// The sections an `include` list names, in the fixed order decisions,
-    /// entities, questions, insights; None (every section, the whole
-    /// summary) when it is absent or names `all`. Names are
-    /// case-insensitive; unknown names are skipped.
+    /// The names `include` accepts: every section and `all`.
+    #[must_use]
+    pub fn include_names() -> Vec<&'static str> {
+        Self::ALL
+            .iter()
+            .map(|s| s.as_str())
+            .chain([Self::ALL_NAME])
+            .collect()
+    }
+
+    /// The sections an `include` list names, in the order [`Self::ALL`]
+    /// lists them; None (every section, the whole summary) when it is absent
+    /// or names `all`. Names are case-insensitive; unknown names are skipped.
     ///
     /// # Errors
     /// `InvalidArgument` when the list names no known section.
@@ -55,18 +75,14 @@ impl SummarySection {
             return Ok(None);
         };
         let names: Vec<String> = given.iter().map(|s| s.to_lowercase()).collect();
-        if names.iter().any(|n| n == "all") {
+        if names.iter().any(|n| n == Self::ALL_NAME) {
             return Ok(None);
         }
-        let sections: Vec<Self> = [
-            Self::Decisions,
-            Self::Entities,
-            Self::Questions,
-            Self::Insights,
-        ]
-        .into_iter()
-        .filter(|s| names.iter().any(|n| n == s.as_str()))
-        .collect();
+        let sections: Vec<Self> = Self::ALL
+            .iter()
+            .copied()
+            .filter(|s| names.iter().any(|n| n == s.as_str()))
+            .collect();
         if sections.is_empty() {
             return Err(ViewsError::InvalidArgument(format!(
                 "include: no known section in {given:?}; valid: decisions, insights, entities, questions, all"

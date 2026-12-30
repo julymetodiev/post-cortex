@@ -254,6 +254,15 @@ impl Scope {
         self.deadline.saturating_duration_since(Instant::now())
     }
 
+    /// The time left as a call carries it, in milliseconds. A passed
+    /// deadline is 1, not 0, which names no deadline: the callee would give
+    /// the call its default. One past ~49 days saturates (a u32).
+    fn left_ms(&self) -> u32 {
+        u32::try_from(self.remaining().as_millis())
+            .unwrap_or(u32::MAX)
+            .max(1)
+    }
+
     /// The wire form, with the time left in milliseconds.
     #[must_use]
     pub fn to_wire(&self) -> wire::Scope {
@@ -273,8 +282,7 @@ impl Scope {
             role: self.role.unwrap_or(PersonRole::Unspecified).into(),
             read_only: self.read_only,
             person: self.person.clone().unwrap_or_default(),
-            // A deadline past ~49 days saturates: the wire carries u32.
-            deadline_ms: u32::try_from(self.remaining().as_millis()).unwrap_or(u32::MAX),
+            deadline_ms: self.left_ms(),
         }
     }
 
@@ -292,10 +300,7 @@ impl Scope {
             .reach
             .as_ref()
             .map(|workspaces| metadata::reach_value(workspaces));
-        // A deadline past ~49 days saturates, as on the wire.
-        let left = u32::try_from(self.remaining().as_millis())
-            .unwrap_or(u32::MAX)
-            .to_string();
+        let left = self.left_ms().to_string();
         let values = [
             (metadata::TENANT, Some(self.tenant.as_str())),
             (metadata::PROFILE, Some(self.profile.as_str())),

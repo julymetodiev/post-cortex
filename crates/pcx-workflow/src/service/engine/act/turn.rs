@@ -91,8 +91,9 @@ impl Actor {
         prompt: &str,
     ) -> Result<Said, Failure> {
         let turns = &self.engine.ports.turns;
+        let scope = self.within(self.limit(act));
         let said = self
-            .timed(act, turns.turn(&self.scope, session, whose, prompt))
+            .timed(act, turns.turn(&scope, session, whose, prompt))
             .await?;
         self.spent(said.tokens)
             .await

@@ -14,7 +14,7 @@ Two files outside the templates are sources too: the icon
 (integrations/cursor/scripts/pcx.sh).
 
 integrations/claude-code (Claude Code plugin)
-  Copied:       hooks/pcx-*.py, hooks/pcx_resolve.py, skills/post-cortex-memory/**
+  Copied:       hooks/pcx-*.py, hooks/pcx_resolve.py, hooks/pcx_turns.py, skills/post-cortex-memory/**
   Generated:    hooks/hooks.json             (templates/settings.json, the hooks
                                               `pcx setup --project` writes, with
                                               ${CLAUDE_PLUGIN_ROOT} paths and no
@@ -80,6 +80,7 @@ HOOK_SCRIPTS = (
     "pcx-compact-reinject.py",
     "pcx-banner.py",
     "pcx_resolve.py",
+    "pcx_turns.py",
 )
 SKILL = "skills/post-cortex-memory"
 PLACEHOLDERS = (" <SESSION_ID>", " <WORKSPACE_ID>", " <BACKEND>")

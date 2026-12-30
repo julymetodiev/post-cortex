@@ -65,7 +65,7 @@ impl Table {
                 tracing::warn!(
                     provider,
                     error = %failure.message,
-                    "its models could not be listed; its table's are"
+                    "its models could not be listed; its table's are until its API answers"
                 );
                 None
             }

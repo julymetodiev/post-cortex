@@ -41,6 +41,7 @@ members = [
     "crates/pcx-greet",
     "crates/pcx-module-api",
     "crates/pcx-module-core",
+    "crates/pcx-module-alloc",
     "bindings/python",
     "bindings/ts",
     "bindings/tests",
@@ -145,7 +146,7 @@ tracing-subscriber = { version = "0.3", features = ["fmt", "json", "env-filter"]
 tracing-appender = "0.2"
 # Persistent (structurally shared) maps of the session graph.
 rpds = "1.2.1"
-rust-stemmers = "1.2"
+rust-stemmers = "1.3"
 async-trait = "0.1"
 candle-core = "0.11"
 candle-nn = "0.11"
@@ -235,6 +236,7 @@ post-cortex-memory = { version = "0.7.5", path = "crates/post-cortex-memory" }
 post-cortex-transport = { version = "0.7.5", path = "crates/post-cortex-transport" }
 pcx-module-api = { version = "0.7.5", path = "crates/pcx-module-api" }
 pcx-module-core = { version = "0.7.5", path = "crates/pcx-module-core" }
+pcx-module-alloc = { version = "0.7.5", path = "crates/pcx-module-alloc" }
 pcx-greet = { version = "0.7.5", path = "crates/pcx-greet" }
 # The bindings of other languages to the module core (docs/modules/dynamic.md).
 pyo3 = "0.30"

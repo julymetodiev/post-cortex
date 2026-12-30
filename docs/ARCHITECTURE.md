@@ -168,6 +168,7 @@ hosted cloud has a release version of its own, by the same rule, and names both)
 |---|---|---|
 | `pcx-module-api` | API | the `Module` trait and the host handle `ModuleHost`, the clients and servers of the slots (models, context engine, turns, sandbox), views, a Rust process module's `serve` (a `Module` as the core's `Process`); re-exports `pcx-module-core`; no dependency on a memory crate |
 | `pcx-module-core` | API | a module process's core, shared by Rust process modules and the bindings: errors, `Scope`, tool declarations, settings and secrets rules, the tools of a manifest, the bus, the callback socket, the `pcx.module.v1` server of a `Process`, the bindings' inverted control (`handoff`) ([`modules/dynamic.md`](modules/dynamic.md)) |
+| `pcx-module-alloc` | binary support | the allocator of a module's process, jemalloc on Linux, taken by each module binary with `use pcx_module_alloc as _;` and by nothing else ([`modules/dynamic.md`](modules/dynamic.md), limits) |
 | `pcx-module-py`, `pcx-module-node` | binding | the core for Python (PyO3, `bindings/python`, package `pcx-module`) and for Deno and Node (napi-rs, `bindings/ts`, package `@post-cortex/module`); only bytes and plain values cross |
 | `pcx-release` | build | the release version and commit (`VERSION`, `COMMIT`), read only by binaries (above) |
 | `pcx-bindings-tests` | test | the bindings end to end: the greet example and a fixture in Python and TypeScript, run by the real host (`scripts/test-bindings.sh`) |

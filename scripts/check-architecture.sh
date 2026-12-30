@@ -170,6 +170,13 @@ NOW[module_launch]=$(src_files crates/pcx-host/src/process.rs crates/pcx-host/sr
 NOW[approval_asks]=$(src_files crates | grep -v -E '^crates/(pcx-approval|pcx-board|pcx-telegram)/' | count 'Risk::Code')
 NOW[python_version_copies]=$(git ls-files --cached --others --exclude-standard -- scripts | while read -r f; do [ -f "$f" ] && grep -E -c '3\.1[0-9]\.[0-9]' "$f" || true; done | awk '{ n += $1 } END { print n + 0 }')
 
+# docs/modules/dynamic.md, limits: a module's binary runs on the allocator that gives back
+# what it frees (pcx-module-alloc). Each that does not take it counts.
+NOW[module_alloc]=$(git ls-files --cached --others --exclude-standard -- crates/post-cortex-daemon/src/bin \
+  | while read -r f; do
+      [ -f "$f" ] && grep -q -F 'pcx_module_api::main(' "$f" && ! grep -q -x -F 'use pcx_module_alloc as _;' "$f" && echo "$f"
+    done | grep -c . || true)
+
 # A build script that compiles protos from outside its package tells cargo to
 # run again on their change (cargo watches only the package's own files; found
 # 2026-11-14: greet carried the module API of 2026-11-01). Each such script

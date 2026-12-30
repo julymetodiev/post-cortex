@@ -12,6 +12,12 @@
         "properties": {
           "action": {
             "description": "Administrative action on the Post-Cortex daemon.\n\nValid values:\n- health: Report daemon health (active sessions, embeddings status, version)\n- vectorize_session: Backfill embeddings for an existing session (requires session_id)\n- vectorize_stats: Return embedding-pipeline statistics as JSON\n- create_checkpoint: Persist a snapshot of a session for later recall (requires session_id)",
+            "enum": [
+              "health",
+              "vectorize_session",
+              "vectorize_stats",
+              "create_checkpoint"
+            ],
             "type": "string"
           },
           "session_id": {
@@ -62,6 +68,11 @@
           },
           "sources": {
             "description": "What to assemble from (default records): records (the records, entity graph and impact analysis), messages (captured turns matching the query with the turns around them, plus the graph and impact analysis) or all (records get half the budget).",
+            "enum": [
+              "records",
+              "messages",
+              "all"
+            ],
             "nullable": true,
             "type": "string"
           },
@@ -207,6 +218,13 @@
           "include": {
             "description": "Sections to include: decisions, insights, entities, questions, all (default: all)",
             "items": {
+              "enum": [
+                "decisions",
+                "entities",
+                "questions",
+                "insights",
+                "all"
+              ],
               "type": "string"
             },
             "nullable": true,
@@ -250,6 +268,13 @@
         "properties": {
           "action": {
             "description": "Action on the documents modules keep in a workspace.\n\nValid values:\n- put: Write the next version of a document (kind, data, text, expected_version; document_id for a change, none for a new one)\n- get: The latest version of a document, or one version (document_id, optional version)\n- history: Earlier versions of a document, newest first (document_id, optional limit)\n- list: The documents of a kind, most recently changed first (kind, optional fields, limit, cursor)\n- delete: Delete a document with every version (document_id)\n\nOnly the module that declares a kind (board/task) writes and deletes its documents; anyone who\nreads the workspace reads them. put needs the version you read (0 for a new document); if someone\nchanged it since, nothing is written and the latest version comes back so you can decide again.",
+            "enum": [
+              "put",
+              "get",
+              "history",
+              "list",
+              "delete"
+            ],
             "type": "string"
           },
           "author": {
@@ -386,6 +411,10 @@
         "properties": {
           "action": {
             "description": "Action on a session's message stream (its conversation turns).\n\nValid values:\n- append: Store turns at the end of the stream, in order (messages); a turn already stored (its turn_id) is skipped\n- page: Read the stream oldest first from a position (from, limit); next_from is where the next page starts\n\nAn agent keeps its turns whole: each with the turn it follows (parent) and its blocks (text,\nthinking, tool_use, tool_result); text is what search reads.",
+            "enum": [
+              "append",
+              "page"
+            ],
             "type": "string"
           },
           "from": {
@@ -436,6 +465,13 @@
         "properties": {
           "action": {
             "description": "Action to perform on session content.\n\nValid values:\n- delete: Remove an entity from the session (cascades typed edges). Requires entity_name.\n- merge: Merge entity_name into `into` when both name one thing (\"Surreal\" into \"SurrealDB\"): mentions,\n  relations and counts move over and entity_name becomes an alias. Spellings that differ only in case,\n  spaces, '-' or '_' merge on their own. Requires entity_name and into.\n- delete_update: Remove a single context update (ghost / bad row) by entry_id. Requires entry_id.\n- forget: Retire a record that no longer holds: it stops being valid now but stays in the history\n  (search shows its end date). Requires entry_id.\n- purge: Erase a record and everything derived from it (embedding, full-text entry, entities and edges\n  only it introduced), e.g. for GDPR erasure. Cannot be undone. Requires entry_id.",
+            "enum": [
+              "delete",
+              "merge",
+              "delete_update",
+              "forget",
+              "purge"
+            ],
             "type": "string"
           },
           "entity_name": {
@@ -480,6 +516,22 @@
         "properties": {
           "action": {
             "description": "Action:\n- create (name, description)\n- list (include_archived)\n- get, delete, archive, unarchive (workspace_id)\n- update: rename and/or redescribe (workspace_id; name, description)\n- add_session (workspace_id, session_id; role), remove_session (workspace_id, session_id)\n- get_card: the project card (workspace_id) or the user card (card \"user\"); history\n- update_card: the next version of a card (content, expected_version; workspace_id or card \"user\")\n- dismiss_radar_item (workspace_id, kind, key; author), restore_radar_item (workspace_id, kind, key), list_radar_dismissals (workspace_id)\n\nCards are markdown notes of at most 2 KB put in front of every session: the project card holds the stack, conventions and goals, the user card preferences. update_card needs the version you read (0 for a new card); if it changed since, nothing is written and the latest comes back to merge.",
+            "enum": [
+              "create",
+              "list",
+              "get",
+              "delete",
+              "add_session",
+              "remove_session",
+              "get_card",
+              "update_card",
+              "update",
+              "archive",
+              "unarchive",
+              "dismiss_radar_item",
+              "restore_radar_item",
+              "list_radar_dismissals"
+            ],
             "type": "string"
           },
           "author": {
@@ -489,6 +541,10 @@
           },
           "card": {
             "description": "Which card get_card and update_card act on: workspace (default; the project card of workspace_id) or user (the user's card).",
+            "enum": [
+              "workspace",
+              "user"
+            ],
             "nullable": true,
             "type": "string"
           },
@@ -528,6 +584,13 @@
           },
           "kind": {
             "description": "For the radar actions: the item's list: unsolved_problem, decision_without_rationale, open_question, stale_entity or alias_candidate.",
+            "enum": [
+              "unsolved_problem",
+              "decision_without_rationale",
+              "open_question",
+              "stale_entity",
+              "alias_candidate"
+            ],
             "nullable": true,
             "type": "string"
           },
@@ -538,6 +601,12 @@
           },
           "role": {
             "description": "Role of the session, for add_session: primary, related (default), dependency or shared.",
+            "enum": [
+              "primary",
+              "related",
+              "dependency",
+              "shared"
+            ],
             "nullable": true,
             "type": "string"
           },
@@ -578,7 +647,40 @@
             "type": "object"
           },
           "query_type": {
-            "description": "Query type. Supported: find_related_entities, get_entity_context, search_updates, entity_importance, entity_network, find_related_content (topic, max_results), key_decisions, key_insights (limit), session_statistics, structured_summary, decisions, open_questions, related_entities, all_entities, trace_relationships, get_most_important_entities, get_recently_mentioned_entities, analyze_entity_importance, find_entities_by_type, assemble_context, recent_changes, code_references, record (entry_id: one record whole, e.g. one a semantic_search snippet cut). Graph views (JSON; add workspace_id to view a whole workspace): entity (entity, limit: records, decisions, relations, aliases), impact (entity, depth: who depends on it plus valid decisions/requirements/problems about them, a pre-change risk report), topics (limit, per_topic: entity communities with key decisions), lineage (entity, depth: problem -> decision -> consequences in time order), radar (limit, include_dismissed: unsolved problems, decisions without rationale, open questions, stale entities, possible aliases; items dismissed with manage_workspace dismiss_radar_item are left out and listed under dismissed unless include_dismissed=true), file (path, depth: past problems, decisions and dependents of a source file).",
+            "description": "Query type. Pass arguments in parameters. entity_context and get_entity_context both take entity_name, as do related_entities and find_related_entities. For a network, get_entity_network takes entity_name and max_depth, while entity_network takes center_entity, max_entities and max_relationships. Other parameters: find_related_content (topic, max_results), key_insights (limit), record (entry_id: one record whole, e.g. one a semantic_search snippet cut). Graph views (JSON; add workspace_id to view a whole workspace): entity (entity, limit: records, decisions, relations, aliases), impact (entity, depth: who depends on it plus valid decisions/requirements/problems about them, a pre-change risk report), topics (limit, per_topic: entity communities with key decisions), lineage (entity, depth: problem -> decision -> consequences in time order), radar (limit, include_dismissed: unsolved problems, decisions without rationale, open questions, stale entities, possible aliases; items dismissed with manage_workspace dismiss_radar_item are left out and listed under dismissed unless include_dismissed=true), file (path, depth: past problems, decisions and dependents of a source file).",
+            "enum": [
+              "find_related_content",
+              "assemble_context",
+              "entity",
+              "impact",
+              "lineage",
+              "topics",
+              "radar",
+              "file",
+              "key_decisions",
+              "key_insights",
+              "entity_importance",
+              "entity_network",
+              "session_statistics",
+              "recent_changes",
+              "code_references",
+              "structured_summary",
+              "decisions",
+              "open_questions",
+              "related_entities",
+              "entity_context",
+              "all_entities",
+              "trace_relationships",
+              "find_related_entities",
+              "get_entity_context",
+              "get_entity_network",
+              "get_most_important_entities",
+              "get_recently_mentioned_entities",
+              "analyze_entity_importance",
+              "find_entities_by_type",
+              "search_updates",
+              "record"
+            ],
             "type": "string"
           },
           "session_id": {
@@ -623,12 +725,24 @@
           },
           "detail": {
             "description": "How much of each result's text (default snippet).\n\n- snippet: a long text as its passage around the query's words (about 400 characters, with full_chars, its whole length), a short one whole\n- full: every text whole, and the records and turns around each hit (neighbour_of)\n\nRead one result whole: a record (UUID content_id) with query_conversation_context query_type record, a message (message:<seq>) with manage_messages page, an entity (entity:<name>) with get_entity_context, a document with manage_document get.",
+            "enum": [
+              "snippet",
+              "full"
+            ],
             "nullable": true,
             "type": "string"
           },
           "interaction_type": {
             "description": "Only these types: qa, decision_made, problem_solved, code_change, requirement_added, concept_defined.",
             "items": {
+              "enum": [
+                "qa",
+                "problem_solved",
+                "code_change",
+                "decision_made",
+                "concept_defined",
+                "requirement_added"
+              ],
               "type": "string"
             },
             "nullable": true,
@@ -643,6 +757,11 @@
           },
           "mode": {
             "description": "Ranking effort (default set by the server): fast (vector + keyword fused, ~40 ms), local (plus the server's local cross-encoder, ~1 s on CPU; the cloud has none), accurate (plus the Voyage reranker where every workspace searched allows it, ~0.5 s; else the local one, if any). A search not reranked says why (rerank_skipped).",
+            "enum": [
+              "fast",
+              "local",
+              "accurate"
+            ],
             "nullable": true,
             "type": "string"
           },
@@ -663,6 +782,11 @@
           },
           "scope": {
             "description": "session, workspace or global (default). session and workspace need scope_id.",
+            "enum": [
+              "session",
+              "workspace",
+              "global"
+            ],
             "nullable": true,
             "type": "string"
           },
@@ -686,6 +810,11 @@
           },
           "sources": {
             "description": "What to search (default records): records (the structured context), messages (captured conversation turns, each with the turns around it) or all. Use messages for what was said but never logged as a record.",
+            "enum": [
+              "records",
+              "messages",
+              "all"
+            ],
             "nullable": true,
             "type": "string"
           },
@@ -716,6 +845,17 @@
         "properties": {
           "action": {
             "description": "Action:\n- create (name, description): a new session's UUID\n- list\n- load (session_id): one session's metadata\n- search (query): sessions by name or description\n- update_metadata (session_id; name and/or description)\n- delete (session_id): the session and its updates, for good\n- delete_message (session_id, seq): one captured turn; records derived from it keep its id\n- delete_messages (session_id): every captured turn; records stay\n- resolve_project (key, name; workspace): find or create the project's workspace and session; the same key always gives the same ones",
+            "enum": [
+              "create",
+              "list",
+              "load",
+              "search",
+              "update_metadata",
+              "delete",
+              "delete_message",
+              "delete_messages",
+              "resolve_project"
+            ],
             "type": "string"
           },
           "description": {

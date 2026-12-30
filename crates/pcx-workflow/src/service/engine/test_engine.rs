@@ -39,6 +39,8 @@ pub struct Board {
     pub policy: bool,
     pub approved: Mutex<Option<String>>,
     pub calls: Mutex<Vec<(String, Option<String>)>>,
+    /// What each call had left of its deadline.
+    pub left: Mutex<Vec<Duration>>,
     /// The decisions asked, as they were asked.
     pub decided: Mutex<Vec<DynamicMessage>>,
     /// Whether it refuses a decision (an author it does not admit).
@@ -75,7 +77,7 @@ impl Tools for Board {
 
     async fn call(
         &self,
-        _scope: &Scope,
+        scope: &Scope,
         path: &str,
         request: &DynamicMessage,
         key: Option<&str>,
@@ -83,6 +85,7 @@ impl Tools for Board {
         self.calls
             .lock()
             .push((path.to_string(), key.map(str::to_string)));
+        self.left.lock().push(scope.remaining());
         if path == DECIDE {
             self.decided.lock().push(request.clone());
         }
@@ -345,6 +348,7 @@ pub fn board(tasks: usize) -> Arc<Board> {
         policy: false,
         approved: Mutex::new(None),
         calls: Mutex::new(Vec::new()),
+        left: Mutex::new(Vec::new()),
         decided: Mutex::new(Vec::new()),
         refuses: Mutex::new(false),
         others: Mutex::new(Vec::new()),

@@ -64,7 +64,7 @@ impl HostRpc for HostApi {
         _request: Request<wire::ListModelsRequest>,
     ) -> Result<Response<wire::ListModelsResponse>, Status> {
         Ok(Response::new(wire::ListModelsResponse {
-            models: self.host.models(),
+            models: self.host.models().await,
         }))
     }
 

@@ -10,17 +10,21 @@
 //! the answer streams from there.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use pcx_module_api::Scope;
 use pcx_module_api::model::{
     ModelFailure, ModelFailureKind, ModelInfo, ModelProvider, ModelRequest, ModelRun,
 };
+use pcx_module_api::{ModuleError, Scope};
 
 use tokio::time::timeout_at;
 
 use crate::policy::Guarded;
+
+/// How long a list of the models waits for the providers: one still
+/// asking its API is listed as it was last known.
+const LISTING: Duration = Duration::from_secs(2);
 
 /// A running provider: its module's guard, and its models.
 type Running = (Arc<Guarded>, Arc<dyn ModelProvider>);
@@ -39,6 +43,23 @@ impl Models {
                 .filter_map(|g| Some((Arc::clone(g), g.module().model_provider()?)))
                 .collect(),
         }
+    }
+
+    /// Every provider's models as it lists them now: a process is asked
+    /// again, since its listing may have come in after the host last read
+    /// it (its API was down at start).
+    pub async fn current(&self) -> Vec<ModelInfo> {
+        let until = Instant::now() + LISTING;
+        let mut models = Vec::new();
+        for running in &self.providers {
+            let listed = match timeout_at(until.into(), running.1.listed()).await {
+                Ok(Ok(listed)) => listed,
+                // Refused, or still asking: as last known.
+                Ok(Err(_)) | Err(_) => running.1.models(),
+            };
+            models.extend(named(running, listed));
+        }
+        models
     }
 
     /// The provider that serves `model`: as listed now, else once the
@@ -62,22 +83,30 @@ impl Models {
     }
 }
 
+/// `models` as `running` serves them, each named by its provider.
+fn named(running: &Running, models: Vec<ModelInfo>) -> impl Iterator<Item = ModelInfo> {
+    let id = running.0.id();
+    models.into_iter().map(move |model| ModelInfo {
+        provider: if model.provider.is_empty() {
+            id.to_string()
+        } else {
+            model.provider.clone()
+        },
+        ..model
+    })
+}
+
 #[async_trait]
 impl ModelProvider for Models {
     fn models(&self) -> Vec<ModelInfo> {
         self.providers
             .iter()
-            .flat_map(|(g, p)| {
-                p.models().into_iter().map(|model| ModelInfo {
-                    provider: if model.provider.is_empty() {
-                        g.id().to_string()
-                    } else {
-                        model.provider.clone()
-                    },
-                    ..model
-                })
-            })
+            .flat_map(|running| named(running, running.1.models()))
             .collect()
+    }
+
+    async fn listed(&self) -> Result<Vec<ModelInfo>, ModuleError> {
+        Ok(self.current().await)
     }
 
     async fn generate(

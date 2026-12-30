@@ -28,7 +28,8 @@ pub struct AssembleContextRequest {
     pub token_budget: Option<u32>,
     /// What to assemble from: `records`, `messages` or `all`.
     #[schemars(
-        description = r#"What to assemble from (default records): records (the records, entity graph and impact analysis), messages (captured turns matching the query with the turns around them, plus the graph and impact analysis) or all (records get half the budget)."#
+        description = r#"What to assemble from (default records): records (the records, entity graph and impact analysis), messages (captured turns matching the query with the turns around them, plus the graph and impact analysis) or all (records get half the budget)."#,
+        extend("enum" = crate::tools::wire::corpora())
     )]
     pub sources: Option<String>,
     /// Form A: single JSONPath expression. The matched value is returned

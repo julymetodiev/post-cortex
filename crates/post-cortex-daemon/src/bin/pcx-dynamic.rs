@@ -15,6 +15,8 @@ use std::sync::Arc;
 use pcx_dynamic::{DynamicModule, LauncherConfig};
 use pcx_module_launcher::Runtimes;
 
+use pcx_module_alloc as _;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

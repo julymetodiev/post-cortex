@@ -17,7 +17,9 @@ Valid values:
 - health: Report daemon health (active sessions, embeddings status, version)
 - vectorize_session: Backfill embeddings for an existing session (requires session_id)
 - vectorize_stats: Return embedding-pipeline statistics as JSON
-- create_checkpoint: Persist a snapshot of a session for later recall (requires session_id)"#)]
+- create_checkpoint: Persist a snapshot of a session for later recall (requires session_id)"#,
+        extend("enum" = crate::tools::operations::mcp_values("admin"))
+    )]
     pub action: String,
     /// Session UUID for actions that target a specific session.
     #[schemars(description = r#"Session UUID, for vectorize_session and create_checkpoint."#)]

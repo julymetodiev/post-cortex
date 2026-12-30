@@ -74,19 +74,22 @@ impl KeyedProvider for Anthropic {
         // capabilities say so.
         *self.adaptive.write() = table.known.iter().map(|m| m.id.clone()).collect();
         let (lists, adaptive) = (endpoint.clone(), Arc::clone(&self.adaptive));
-        let served = async move {
-            lists.models().await.map(|entries| {
-                adaptive.write().extend(
-                    entries
-                        .iter()
-                        .filter(|e| catalog::adaptive(e))
-                        .filter_map(|e| e.get("id").and_then(serde_json::Value::as_str))
-                        .map(str::to_string),
-                );
-                entries.iter().filter_map(catalog::model).collect()
-            })
+        let serve = move || {
+            let (lists, adaptive) = (lists.clone(), Arc::clone(&adaptive));
+            async move {
+                lists.models().await.map(|entries| {
+                    adaptive.write().extend(
+                        entries
+                            .iter()
+                            .filter(|e| catalog::adaptive(e))
+                            .filter_map(|e| e.get("id").and_then(serde_json::Value::as_str))
+                            .map(str::to_string),
+                    );
+                    entries.iter().filter_map(catalog::model).collect()
+                })
+            }
         };
-        self.models.begin(ID, table, served);
+        self.models.begin(ID, table, serve);
         self.endpoint.put(endpoint);
         Ok(())
     }

@@ -59,7 +59,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use pcx_module_api::model::{ModelInfo, ModelProvider};
+use pcx_module_api::model::ModelInfo;
 use pcx_module_api::sandbox::Policy;
 use pcx_module_api::{
     Event, EventKind, LogLine, MemoryWrite, Module, ModuleError, ModuleErrorKind, Prompt,
@@ -280,10 +280,10 @@ impl Host {
     }
 
     /// Every model of the running providers, each named by its provider,
-    /// in load order (`Host.ListModels`).
-    #[must_use]
-    pub fn models(&self) -> Vec<ModelInfo> {
-        Models::of(&self.loaded.load().modules).models()
+    /// in load order, as the providers list them now (`Host.ListModels`).
+    pub async fn models(&self) -> Vec<ModelInfo> {
+        let models = Models::of(&self.loaded.load().modules);
+        models.current().await
     }
 
     /// Every running module, in load order: its manifest, its

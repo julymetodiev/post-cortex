@@ -7,6 +7,11 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+/// The names `include` accepts: every section and `all`.
+fn sections() -> Vec<&'static str> {
+    crate::capabilities::SummarySection::include_names()
+}
+
 /// Request payload for the `get_structured_summary` tool.
 #[derive(Deserialize, JsonSchema, Debug)]
 pub struct GetStructuredSummaryRequest {
@@ -15,7 +20,8 @@ pub struct GetStructuredSummaryRequest {
     pub session_id: String,
     /// Sections to include (`decisions`, `insights`, `entities`, `questions`, `all`).
     #[schemars(
-        description = "Sections to include: decisions, insights, entities, questions, all (default: all)"
+        description = "Sections to include: decisions, insights, entities, questions, all (default: all)",
+        extend("items" = crate::tools::wire::item_enum(sections()))
     )]
     pub include: Option<Vec<String>>,
     /// Maximum number of decisions to include.

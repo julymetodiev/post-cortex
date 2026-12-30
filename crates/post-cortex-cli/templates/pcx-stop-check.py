@@ -22,7 +22,10 @@ The turn is blocked when:
   "outdated", ...) and names no `supersedes`: the earlier record it
   corrects would stay current next to it. It blocks once, asking to end that
   record, or to say in one line that it replaces none.
-
+- it ends with a proposal that waits for the person's word (its final text
+  is at least PROPOSAL characters and its last paragraph is a question) and
+  recorded nothing: what was found and proposed would live only in the
+  conversation. A shorter question passes. It blocks once too;
 - it wrote into Claude Code's own auto memory (`memory/` of the project in
   $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects, or the
   `autoMemoryDirectory` of the settings) and no record came after: post-cortex
@@ -174,6 +177,10 @@ CORRECTS = re.compile(
     r"outdated|obsolete|reversed|reverted|turned out)\b",
     re.IGNORECASE,
 )
+# The length from which a text that ends with a question is a proposal: over
+# 523 turns of this project (2026-12-30) all 19 unrecorded turns that ended
+# with a question were longer, and each was one.
+PROPOSAL = 600
 # Files edited and not recorded past which each new one is reminded of.
 REMIND = 8
 # Files a message names at most.
@@ -320,8 +327,9 @@ def runs_something(use):
 
 def is_turn_start(entry):
     """A user prompt or task notification opens a new turn; tool results,
-    meta messages and hook feedback do not."""
-    if entry.get("type") != "user" or entry.get("isMeta"):
+    meta messages, hook feedback and the summary of a compaction (the turn goes
+    on after it) do not."""
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary"):
         return False
     return isinstance((entry.get("message") or {}).get("content"), str)
 
@@ -495,14 +503,37 @@ def entries_of(transcript):
     return entries
 
 
-def turn_uses(entries):
-    """The tool calls of the current turn, and whether a task ending opened
-    it."""
+def current_turn(entries):
+    """The entries of the current turn, and whether a task ending opened it."""
     start, task = 0, False
     for i, entry in enumerate(entries):
         if is_turn_start(entry):
             start, task = i + 1, opens_with_task_end(entry)
-    return [use for entry in entries[start:] for use in tool_uses(entry)], task
+    return entries[start:], task
+
+
+def uses_of(turn):
+    return [use for entry in turn for use in tool_uses(entry)]
+
+
+def final_text(turn):
+    """The assistant's text after its last tool call."""
+    texts = []
+    for entry in turn:
+        if entry.get("type") != "assistant" or entry.get("isSidechain"):
+            continue
+        content = (entry.get("message") or {}).get("content")
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use":
+                texts = []
+            elif block.get("type") == "text":
+                texts.append(block.get("text", ""))
+    return "\n\n".join(texts).strip()
+
+
+def waits_for_a_decision(text):
+    """Whether a turn's final text is a proposal the person has to decide."""
+    return len(text) >= PROPOSAL and text.rstrip("*_`) \n").endswith("?")
 
 
 def unrecorded(uses, task, project):
@@ -561,14 +592,19 @@ def stands_aside(args):
 def stop(data, args, project):
     if data.get("stop_hook_active"):
         return None  # already asked once this stop; never loop
-    uses, task = turn_uses(entries_of(data["transcript_path"]))
+    turn, task = current_turn(entries_of(data["transcript_path"]))
+    uses = uses_of(turn)
     files, other = unrecorded(uses, task, project)
     corrections = unended_corrections(uses)
     memory = unrecorded_memory(uses, project)
-    if not files and other is None and not corrections and not memory:
+    asked = bool(files or other is not None or memory)  # a record is asked for already
+    # Claude Code gives the text it stops with; an older one only the transcript.
+    said = data.get("last_assistant_message") or final_text(turn)
+    proposal = not asked and not any(map(is_log, uses)) and waits_for_a_decision(said)
+    if not asked and not corrections and not proposal:
         return None
     reasons = []
-    if files or other is not None or memory:
+    if asked or proposal:
         session_id = session_of(data, args)
         session = "session_id %s" % session_id if session_id else "the project's session_id"
     if memory:
@@ -585,6 +621,14 @@ def stop(data, args, project):
             "naming each file (bulk `updates` for several). If there is nothing to find "
             "later (a typo, a look at a status), say so in one line and stop."
         ) % ("; it ".join(did), session))
+    if proposal:
+        reasons.append((
+            "This turn ends with a proposal that waits for the person's decision, and "
+            "nothing of it is recorded. Record what was found and what is proposed, as "
+            "not decided yet, with post-cortex's update_conversation_context, %s "
+            "(>=1 entity, >=1 relation). If there is nothing to find later, say so in "
+            "one line and stop."
+        ) % session)
     if corrections:
         reasons.append((
             "A record of this turn reads as a correction (\"%s\") but names no "
@@ -597,7 +641,8 @@ def stop(data, args, project):
 
 
 def remind(data, args, project):
-    uses, task = turn_uses(entries_of(data["transcript_path"]))
+    turn, task = current_turn(entries_of(data["transcript_path"]))
+    uses = uses_of(turn)
     # The call this runs after may be in the transcript already: left out,
     # so what it adds is told apart from what was pending before it.
     this = data.get("tool_use_id")

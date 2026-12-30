@@ -497,6 +497,48 @@ class Hooks(Isolated):
         self.assertIn("Mandatory Rules", out)
         self.assertNotIn("**Session:**", out)
 
+    def compacted(self, turns):
+        """A transcript of `turns` (prompt, answer) with a compaction after
+        them, as Claude Code writes it."""
+        entries = []
+        for i, (prompt, answer) in enumerate(turns):
+            entries.append({"type": "user", "uuid": "u%d" % i, "sessionId": "c", "timestamp": "2026-12-30T10:0%d:00Z" % i,
+                            "message": {"content": prompt}})
+            entries.append({"type": "assistant", "uuid": "a%d" % i, "timestamp": "2026-12-30T10:0%d:30Z" % i,
+                            "message": {"content": [{"type": "text", "text": answer}]}})
+        entries.append({"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted"})
+        entries.append({"type": "user", "uuid": "s", "sessionId": "c", "isCompactSummary": True,
+                        "message": {"content": "This session is being continued from a previous conversation"}})
+        transcript = self.tmp / "compacted.jsonl"
+        transcript.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+        return {"cwd": str(self.repo), "transcript_path": str(transcript)}
+
+    def test_compact_reinject_puts_the_last_turns_back(self):
+        payload = self.compacted([("ask %d" % i, "answer %d" % i) for i in range(6)])
+        env = {"PC_URL": self.daemon.url}
+        out = self.run_hook("pcx-compact-reinject.py", payload, extra_env=env)
+        self.assertIn("**The person** (2026-12-30T10:05:00Z):\nask 5", out)
+        self.assertLess(out.index("answer 2"), out.index("answer 5"), "the oldest first")
+        self.assertNotIn("answer 1", out)
+        self.assertNotIn("This session is being continued", out)
+        self.assertNotIn("sources: messages", out, "capture is off: the stream has nothing")
+        self.write("config.json", {"hosts": {"claude-code": {"capture": True}}})
+        out = self.run_hook("pcx-compact-reinject.py", payload, extra_env=env)
+        self.assertIn("as messages of session %s" % S, out)
+
+    def test_compact_reinject_stays_within_the_output_limit(self):
+        payload = self.compacted([("p" * 9000, "a" * 9000 + " Shall I?")] * 4)
+        out = self.run_hook("pcx-compact-reinject.py", payload, extra_env={"PC_URL": self.daemon.url})
+        self.assertLess(len(out), 10000)
+        self.assertIn("Shall I?", out, "the end of a long text stays")
+        self.assertIn("characters left out", out)
+
+    def test_capture_does_not_take_a_compaction_summary_for_a_prompt(self):
+        self.write("config.json", {"hosts": {"claude-code": {"capture": True}}})
+        payload = self.compacted([("hello", "hi")])
+        body = json.loads(self.run_hook("pcx-capture.py", payload, "--dry-run", extra_env={"PC_URL": self.daemon.url}))
+        self.assertEqual([m["text"] for m in body["event"]["payload"]["messages"]], ["hello", "hi"])
+
     def test_capture_only_when_on(self):
         transcript = self.tmp / "t.jsonl"
         transcript.write_text(

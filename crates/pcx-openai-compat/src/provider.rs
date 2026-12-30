@@ -89,8 +89,11 @@ impl KeyedProvider for Provider {
         let endpoint = Endpoint::new(url, key, self.codes.clone())
             .map_err(|f| ModuleError::new(ModuleErrorKind::Unavailable, f.message))?;
         let (listing, lists) = (self.listing, endpoint.clone());
-        let served = async move { lists.models().await.map(|l| listing(&l)) };
-        self.models.begin(self.id, self.table.clone(), served);
+        let serve = move || {
+            let lists = lists.clone();
+            async move { lists.models().await.map(|l| listing(&l)) }
+        };
+        self.models.begin(self.id, self.table.clone(), serve);
         self.endpoint.put(endpoint);
         Ok(())
     }

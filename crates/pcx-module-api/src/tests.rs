@@ -53,6 +53,20 @@ fn scope_crosses_the_wire_with_the_time_left() {
     assert_eq!((defaulted.caller_module, defaulted.call_depth), (None, 0));
 }
 
+/// A passed deadline stays passed: 0 on the wire names no deadline, so the
+/// callee gave such a call its default (found 2026-12-29).
+#[test]
+fn a_passed_deadline_crosses_the_wire_and_the_metadata_as_passed() {
+    let default = Duration::from_secs(9);
+    let late = Scope::own("m", "w", Duration::ZERO, CancellationToken::new());
+    let back = Scope::from_wire(late.to_wire(), CancellationToken::new(), default);
+    assert!(back.remaining() < Duration::from_secs(1));
+    let mut metadata = tonic::metadata::MetadataMap::new();
+    late.to_metadata(&mut metadata).unwrap();
+    let back = Scope::from_metadata(&metadata, CancellationToken::new(), default).unwrap();
+    assert!(back.remaining() < Duration::from_secs(1));
+}
+
 #[test]
 fn a_reach_crosses_the_wire_and_the_metadata_and_none_is_not_every_one() {
     let scope = |reach: Option<Vec<String>>| Scope {

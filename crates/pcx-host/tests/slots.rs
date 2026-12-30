@@ -389,7 +389,7 @@ async fn turns_cross_every_process(dir: &Path) -> Checked {
 
     // The provider's process is listed again once it started: its
     // listing at launch had no settings.
-    let models: Vec<String> = host.models().into_iter().map(|m| m.id).collect();
+    let models: Vec<String> = host.models().await.into_iter().map(|m| m.id).collect();
     assert!(models.iter().any(|m| m == STARTED_MODEL), "{models:?}");
 
     // A member's turn: member → host → agent → host → context and provider.

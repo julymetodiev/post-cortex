@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 use pcx_team::TeamModule;
 
+use pcx_module_alloc as _;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     pcx_module_api::main("pcx-team", Arc::new(TeamModule::new(pcx_release::VERSION))).await

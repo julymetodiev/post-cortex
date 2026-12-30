@@ -90,7 +90,7 @@ struct AgentTurns {
 impl Turns for AgentTurns {
     async fn models(&self) -> Result<Vec<ModelInfo>, ModuleError> {
         let running = self.running.get()?;
-        Ok(running.host.model().await?.models())
+        running.host.model().await?.listed().await
     }
 
     async fn run(

@@ -17,6 +17,10 @@ def user(text):
     return {"type": "user", "message": {"content": text}}
 
 
+def text(said):
+    return {"type": "assistant", "message": {"content": [{"type": "text", "text": said}]}}
+
+
 def tool(name, **args):
     return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": args}]}}
 
@@ -298,6 +302,24 @@ class StopCheck(unittest.TestCase):
         reason = json.loads(out)["reason"]
         self.assertIn("ran `make`", reason)
         self.assertIn("`supersedes`", reason)
+
+    def test_an_unrecorded_proposal_blocks(self):
+        proposal = "Two ways, and why the first. " * 30 + "\n\n**Shall I do the first?**"
+        self.blocks([user("what now?"), text(proposal)], "a proposal that waits")
+        self.blocks([user("what now?"), tool("Read", file_path="/a"), text(proposal)], "session_id S")
+        self.passes([user("what now?"), tool(LOG, content={"question": "a", "answer": "b"}), text(proposal)])
+        self.passes([user("what now?"), text("Which of the two?")])
+        self.passes([user("what now?"), text("It is so. " * 100)])
+        _, out = self.run_hook([user("what now?"), text(proposal)], stop_hook_active=True)
+        self.assertEqual(out, "")
+
+    def test_the_text_claude_code_stops_with_is_read_before_the_transcript(self):
+        _, out = self.run_hook([user("what now?")], last_assistant_message="A long reason. " * 50 + "Shall I?")
+        self.assertIn("a proposal that waits", json.loads(out)["reason"])
+
+    def test_work_before_a_compaction_is_still_the_turns(self):
+        summary = dict(user("This session is being continued"), isCompactSummary=True)
+        self.blocks([user("fix"), tool("Edit", file_path="{root}/a.rs"), summary], "edited a.rs")
 
     def test_it_asks_once(self):
         _, out = self.run_hook([user("m"), tool("Bash", command="make")], stop_hook_active=True)

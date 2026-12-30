@@ -18,7 +18,7 @@ use prost::Message;
 
 use crate::domain::{as_message, failure, kinds};
 use crate::service::engine::Engine;
-use crate::service::engine::act::Actor;
+use crate::service::engine::act::{Actor, TIMEOUT};
 
 pub use pcx_approval::{ADD_TASK, DECIDE, GET_TASK};
 
@@ -99,7 +99,7 @@ impl Actor {
         Res: Message + Default,
     {
         self.engine
-            .board(&self.scope, path, request)
+            .board(&self.within(TIMEOUT), path, request)
             .await
             .map_err(|e| failure(e.kind.name(), &e.message))
     }

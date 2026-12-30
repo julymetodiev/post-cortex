@@ -8,24 +8,15 @@ use post_cortex_core::core::context_update::{RelationType, UpdateType};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::tools::wire::WireName;
-
-/// The wire names of a closed set, as the `enum` the published schema
-/// carries. It is the very list the validator accepts, so the schema and
-/// the server cannot drift apart.
-fn closed<T: WireName>() -> Vec<&'static str> {
-    T::all().iter().map(WireName::wire).collect()
-}
-
 /// The interaction types, as accepted by both the single-update path
 /// (`check::interaction_type`) and the bulk one (`content::build`).
 fn interaction_types() -> Vec<&'static str> {
-    closed::<UpdateType>()
+    crate::tools::wire::list::<UpdateType>()
 }
 
 /// The relation types, as accepted by `wire::relations`.
 fn relation_types() -> Vec<&'static str> {
-    closed::<RelationType>()
+    crate::tools::wire::list::<RelationType>()
 }
 
 /// A field the contract requires carries no `default`, though serde still

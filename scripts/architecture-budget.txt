@@ -21,6 +21,7 @@ grpc_json_fields 0
 grpc_json_handlers 0
 foreign_modules 0
 module_launch 0
+module_alloc 0
 approval_asks 0
 python_version_copies 0
 stale_protos 0

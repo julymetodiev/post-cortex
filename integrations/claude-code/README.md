@@ -6,9 +6,9 @@ a long-term, searchable project memory. It bundles:
 - **MCP server** `post-cortex` (HTTP): post-cortex cloud by default, or your own daemon.
 - **Skill** `post-cortex-memory`: when and how to read and write the memory.
 - **Hooks**: the memory rules on every prompt, the user and project cards on session
-  start, the rules again after compaction, what the memory says about a file before
-  it is edited, and a Stop check that blocks a turn that changed the project without
-  logging it.
+  start, the rules and the last turns again after compaction, what the memory says about a file before
+  it is edited, and a Stop check that blocks a turn that changed the project, or ends
+  with a proposal waiting for your decision, without logging it.
 
 ## Install
 
@@ -71,7 +71,9 @@ say post-cortex replaces it, a write into it is reminded at once, and the Stop h
 for the same to be recorded with `update_conversation_context`.
 
 The card hook prints the session and workspace ids with the cards, and the compaction
-hook prints them again, so the agent knows where to log.
+hook prints them again, so the agent knows where to log. It also puts back the last turns
+before the compaction (from the local transcript, at most 7 000 characters) and, with
+capture on, says that the whole conversation is in post-cortex as messages.
 
 Backend for the hooks: `PC_URL`, else the plugin's `url` option, else the active profile
 of `~/.post-cortex/config.json` (`pcx profile`); key: `PC_AUTH_TOKEN`, else the `api_key`

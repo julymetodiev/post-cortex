@@ -87,7 +87,9 @@ owner on 2026-10-31 (wave 1, board `pcx-cloud`, task `511c2415`); the engine is 
     `error` edge to draft2, which reads why (`steps.approval1.message`), approval2, and so on;
     the last one declined ends the run;
   - errors: every block has `retry` (attempts, backoff from 1 s doubling, at most 1 h) and a
-    `timeout`; an `error` edge from a block takes the run on when the block fails after its
+    `timeout` (10 minutes when it names none), which each attempt has whole, however long
+    the run waited before it: its call's deadline counts from the attempt's start; an `error`
+    edge from a block takes the run on when the block fails after its
     retries, its output the failure (`kind`, `message`); a workflow with the trigger `event`
     on `workflow.run_failed` reacts to the failures of others.
 - **Data**:

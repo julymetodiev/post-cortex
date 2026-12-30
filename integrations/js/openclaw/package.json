@@ -74,6 +74,6 @@
     }
   },
   "devDependencies": {
-    "openclaw": "2026.12.17"
+    "openclaw": "2026.12.23"
   }
 }
