@@ -4,14 +4,60 @@
 //! Arguments of the `update_conversation_context` tool. The schemars attributes are the tool's
 //! published input schema, pinned by the daemon's `tools_list.json`.
 
+use crate::tools::wire::WireName;
 use post_cortex_core::core::context_update::{RelationType, UpdateType};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The interaction types, as accepted by both the single-update path
-/// (`check::interaction_type`) and the bulk one (`content::build`).
+/// The names `check::interaction_type` accepts for single and bulk writes.
 fn interaction_types() -> Vec<&'static str> {
     crate::tools::wire::list::<UpdateType>()
+}
+
+/// Title and description keys in read order. The examples use the first
+/// key of each list, while the handler also accepts the fallbacks.
+pub fn content_keys(kind: UpdateType) -> (&'static [&'static str], &'static [&'static str]) {
+    match kind {
+        UpdateType::QuestionAnswered => (&["question", "title"], &["answer", "description"]),
+        UpdateType::ProblemSolved => (&["problem", "title"], &["solution", "description"]),
+        UpdateType::CodeChanged => (
+            &["file_path", "file", "title", "description"],
+            &["changes", "diff", "change_type", "change", "description"],
+        ),
+        UpdateType::DecisionMade => (&["decision", "title"], &["rationale", "description"]),
+        UpdateType::ConceptDefined => (&["concept", "title"], &["definition", "description"]),
+        UpdateType::RequirementAdded => (&["requirement", "title"], &["description"]),
+    }
+}
+
+fn write_examples() -> Vec<serde_json::Value> {
+    UpdateType::ALL
+        .iter()
+        .map(|&kind| {
+            let (titles, descriptions) = content_keys(kind);
+            let (title, description) = match kind {
+                UpdateType::QuestionAnswered => ("Where are summaries cached?", "In memory"),
+                UpdateType::ProblemSolved => ("Stale summaries", "Evict the entry on write"),
+                UpdateType::CodeChanged => ("src/cache.rs", "Expire summaries after one minute"),
+                UpdateType::DecisionMade => ("Cache summaries", "Avoid repeated reads"),
+                UpdateType::ConceptDefined => ("Summary cache", "Stores summaries by session ID"),
+                UpdateType::RequirementAdded => ("Limit cache size", "Keep at most 100 summaries"),
+            };
+            serde_json::json!({
+                "session_id": "00000000-0000-4000-8000-000000000001",
+                "dry_run": true,
+                "interaction_type": kind.wire(),
+                "content": {(titles[0]): title, (descriptions[0]): description},
+                "entities": [{"name": "Summary service"}, {"name": "Summary cache"}],
+                "relations": [{
+                    "from_entity": "Summary service",
+                    "to_entity": "Summary cache",
+                    "relation_type": RelationType::DependsOn.wire(),
+                    "context": "The service reads cached summaries"
+                }]
+            })
+        })
+        .collect()
 }
 
 /// The relation types, as accepted by `wire::relations`.
@@ -95,6 +141,7 @@ pub struct ContextUpdateItem {
 /// write (`updates`, each item carrying its own four fields) or a single one
 /// (`interaction_type`, `content`, `entities`, `relations`).
 #[derive(Deserialize, JsonSchema, Debug)]
+#[schemars(extend("examples" = write_examples()))]
 pub struct UpdateConversationContextRequest {
     /// Session UUID to add context to.
     #[schemars(description = r#"Session UUID (from the session tool or search results)."#)]

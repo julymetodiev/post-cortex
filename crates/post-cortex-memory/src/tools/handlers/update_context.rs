@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use crate::Memory;
 use crate::capabilities::RecordError;
-use post_cortex_core::core::context_update::{CodeReference, UpdateMeta};
+use post_cortex_core::core::context_update::{CodeReference, UpdateMeta, UpdateType};
 use post_cortex_core::services::{BulkUpdateContextRequest, UpdateContextRequest};
 use serde_json::Value;
 use uuid::Uuid;
@@ -44,9 +44,9 @@ const HINTS: &[FieldHint] = &[
     },
 ];
 
-/// One write of the call, in wire form.
+/// One write with its interaction type resolved.
 struct Item<'a> {
-    interaction_type: &'a str,
+    interaction_type: UpdateType,
     content: &'a HashMap<String, String>,
     entities: &'a [EntityItem],
     relations: &'a [RelationItem],
@@ -80,7 +80,8 @@ async fn single(
             "For single update, provide 'interaction_type' and 'content'. For bulk updates, use 'updates' array instead.",
         )
     })?;
-    check::interaction_type(interaction_type)?;
+    let kind = check::interaction_type(interaction_type)
+        .ok_or_else(|| check::invalid_interaction_type(interaction_type))?;
     let content = req.content.as_ref().ok_or_else(|| {
         check::missing(
             "content",
@@ -98,7 +99,7 @@ async fn single(
     )?;
     let has_code_reference = code_reference.is_some();
     let item = Item {
-        interaction_type,
+        interaction_type: kind,
         content,
         entities: &req.entities,
         relations: &req.relations,
@@ -106,7 +107,7 @@ async fn single(
         derived_from: req.derived_from.clone().unwrap_or_default(),
         meta,
     };
-    let request = request(session_id, &item, author)?;
+    let request = request(session_id, item, author)?;
     if dry_run {
         // The same checks as the real write; nothing is stored.
         memory
@@ -156,36 +157,42 @@ async fn bulk(
     author: Option<String>,
     dry_run: bool,
 ) -> Outcome {
-    // Malformed code references and validity statements are rejected up
-    // front, in both modes.
-    let mut items = Vec::with_capacity(updates.len());
+    let mut requests = Vec::with_capacity(updates.len());
     for (i, u) in updates.iter().enumerate() {
-        items.push(Item {
-            interaction_type: &u.interaction_type,
+        // Code references and validity statements still fail the entire call
+        // up front. Type errors belong to their item in the atomic batch.
+        let code_reference = crate::tools::code_ref::code_reference(
+            u.code_reference.as_ref(),
+            &format!("updates[{i}].code_reference"),
+        )?;
+        let meta = wire::update_meta(
+            u.valid_from.as_deref(),
+            u.supersedes.as_deref().unwrap_or_default(),
+            u.confidence,
+            &format!("updates[{i}]."),
+        )?;
+        let Some(interaction_type) = check::interaction_type(&u.interaction_type) else {
+            requests.push(Err(Failure::invalid(format!(
+                "Unknown interaction type: {}",
+                u.interaction_type
+            ))
+            .parameter("interaction_type")
+            .received(u.interaction_type.as_str())));
+            continue;
+        };
+        let item = Item {
+            interaction_type,
             content: &u.content,
             entities: &u.entities,
             relations: &u.relations,
-            code_reference: crate::tools::code_ref::code_reference(
-                u.code_reference.as_ref(),
-                &format!("updates[{i}].code_reference"),
-            )?,
+            code_reference,
             derived_from: u.derived_from.clone().unwrap_or_default(),
-            meta: wire::update_meta(
-                u.valid_from.as_deref(),
-                u.supersedes.as_deref().unwrap_or_default(),
-                u.confidence,
-                &format!("updates[{i}]."),
-            )?,
-        });
+            meta,
+        };
+        requests.push(request(session_id, item, author.clone()));
     }
-    // One outcome per input item, in input order; a malformed item fails
-    // the whole batch (atomic, as the service's bulk write).
-    let requests: Vec<Result<UpdateContextRequest, Failure>> = items
-        .iter()
-        .map(|item| request(session_id, item, author.clone()))
-        .collect();
     if dry_run {
-        let updates = requests
+        let valid = requests
             .into_iter()
             .enumerate()
             .map(|(i, r)| {
@@ -199,11 +206,11 @@ async fn bulk(
             .records
             .validate_bulk(BulkUpdateContextRequest {
                 session_id,
-                updates,
+                updates: valid,
             })
             .await
             .map_err(|e| dry_run_failure(e, session_id))?;
-        let preview = preview(&items);
+        let preview = preview(updates);
         return reply::with(
             format!(
                 "✅ Dry run - Bulk update validation successful\n\
@@ -212,25 +219,25 @@ async fn bulk(
              Preview:\n{}\n\n\
              No changes were made. Set dry_run to false or omit it to actually save these updates.",
                 session_id,
-                items.len(),
+                updates.len(),
                 preview.join("\n")
             ),
             &crate::tools::responses::DryRun {
                 session_id: session_id.to_string(),
-                records: items.len(),
+                records: updates.len(),
                 stored: false,
             },
         );
     }
-    let mut outcomes: Vec<Option<Result<Uuid, String>>> = vec![None; items.len()];
-    let mut valid = Vec::with_capacity(items.len());
+    let mut outcomes: Vec<Option<Result<Uuid, String>>> = vec![None; updates.len()];
+    let mut valid = Vec::with_capacity(updates.len());
     for (index, r) in requests.into_iter().enumerate() {
         match r {
             Ok(req) => valid.push(req),
             Err(f) => outcomes[index] = Some(Err(f.message)),
         }
     }
-    if valid.len() == items.len() {
+    if valid.len() == updates.len() {
         match memory
             .records
             .bulk_write(BulkUpdateContextRequest {
@@ -306,7 +313,7 @@ fn bulk_reply(outcomes: Vec<Option<Result<Uuid, String>>>) -> Outcome {
 }
 
 /// The dry-run preview of a bulk write: each item's type and fields.
-fn preview(items: &[Item<'_>]) -> Vec<String> {
+fn preview(items: &[ContextUpdateItem]) -> Vec<String> {
     items
         .iter()
         .enumerate()
@@ -324,15 +331,14 @@ fn preview(items: &[Item<'_>]) -> Vec<String> {
 /// The canonical write request of one item.
 fn request(
     session_id: Uuid,
-    item: &Item<'_>,
+    item: Item<'_>,
     author: Option<String>,
 ) -> Result<UpdateContextRequest, Failure> {
-    let (interaction_type, content) = content::build(item.interaction_type, item.content)?;
     let now = chrono::Utc::now();
     Ok(UpdateContextRequest {
         session_id,
-        interaction_type,
-        content,
+        interaction_type: item.interaction_type,
+        content: content::build(item.interaction_type, item.content),
         // The tool documents that an unknown entity type is `concept`.
         entities: wire::entities(
             item.entities
@@ -349,10 +355,10 @@ fn request(
                 r.context.as_str(),
             )
         }))?,
-        code_reference: item.code_reference.clone(),
+        code_reference: item.code_reference,
         author,
-        derived_from: item.derived_from.clone(),
-        meta: item.meta.clone(),
+        derived_from: item.derived_from,
+        meta: item.meta,
     })
 }
 
