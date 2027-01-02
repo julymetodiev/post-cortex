@@ -7,16 +7,8 @@ use std::collections::HashMap;
 
 use post_cortex_core::core::context_update::{UpdateContent, UpdateType};
 
-use crate::tools::Failure;
-
-/// Parse the LLM-provided `interaction_type + content` HashMap into a
-/// typed [`UpdateContent`] by the tool's key conventions (`decision` and
-/// `rationale` for a decision, ...). An unknown `interaction_type` is an
-/// invalid argument.
-pub fn build(
-    interaction_type: &str,
-    content: &HashMap<String, String>,
-) -> Result<(UpdateType, UpdateContent), Failure> {
+/// Read the content keys for a parsed interaction type.
+pub fn build(interaction_type: UpdateType, content: &HashMap<String, String>) -> UpdateContent {
     let extract_extras = |exclude_keys: &[&str]| -> Vec<String> {
         content
             .iter()
@@ -36,14 +28,14 @@ pub fn build(
         String::new()
     };
 
-    let (update_type, title, description, details) = match interaction_type {
-        "qa" => {
+    let (title, description, details) = match interaction_type {
+        UpdateType::QuestionAnswered => {
             let title = resolve_slot(&["question"], &["title"]);
             let description = resolve_slot(&["answer"], &["description"]);
             let details = extract_extras(&["question", "answer", "title", "description"]);
-            (UpdateType::QuestionAnswered, title, description, details)
+            (title, description, details)
         }
-        "code_change" => {
+        UpdateType::CodeChanged => {
             let title = resolve_slot(&["file_path", "file"], &["title", "description"]);
             let description = resolve_slot(
                 &["changes", "diff", "change_type", "change"],
@@ -66,49 +58,39 @@ pub fn build(
                 ])
                 .collect();
             let details = extract_extras(&used);
-            (UpdateType::CodeChanged, title, description, details)
+            (title, description, details)
         }
-        "problem_solved" => {
+        UpdateType::ProblemSolved => {
             let title = resolve_slot(&["problem"], &["title"]);
             let description = resolve_slot(&["solution"], &["description"]);
             let details = extract_extras(&["problem", "solution", "title", "description"]);
-            (UpdateType::ProblemSolved, title, description, details)
+            (title, description, details)
         }
-        "decision_made" => {
+        UpdateType::DecisionMade => {
             let title = resolve_slot(&["decision"], &["title"]);
             let description = resolve_slot(&["rationale"], &["description"]);
             let details = extract_extras(&["decision", "rationale", "title", "description"]);
-            (UpdateType::DecisionMade, title, description, details)
+            (title, description, details)
         }
-        "requirement_added" => {
+        UpdateType::RequirementAdded => {
             let title = resolve_slot(&["requirement"], &["title"]);
             let description = resolve_slot(&["description"], &[]);
             let details = extract_extras(&["requirement", "priority", "title", "description"]);
-            (UpdateType::RequirementAdded, title, description, details)
+            (title, description, details)
         }
-        "concept_defined" => {
+        UpdateType::ConceptDefined => {
             let title = resolve_slot(&["concept"], &["title"]);
             let description = resolve_slot(&["definition"], &["description"]);
             let details = extract_extras(&["concept", "definition", "title", "description"]);
-            (UpdateType::ConceptDefined, title, description, details)
-        }
-        other => {
-            return Err(
-                Failure::invalid(format!("Unknown interaction type: {other}"))
-                    .parameter("interaction_type")
-                    .received(other),
-            );
+            (title, description, details)
         }
     };
 
-    Ok((
-        update_type,
-        UpdateContent {
-            title,
-            description,
-            details,
-            examples: vec![],
-            implications: vec![],
-        },
-    ))
+    UpdateContent {
+        title,
+        description,
+        details,
+        examples: vec![],
+        implications: vec![],
+    }
 }

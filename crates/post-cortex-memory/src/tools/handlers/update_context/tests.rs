@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::Memory;
+use post_cortex_core::core::context_update::UpdateType;
+use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -11,20 +13,124 @@ async fn memory() -> (Arc<Memory>, tempfile::TempDir) {
     (Arc::new(memory), dir)
 }
 
-fn params(session: Uuid, author: Option<&str>) -> serde_json::Value {
-    let mut body = serde_json::json!({
-        "session_id": session.to_string(),
-        "interaction_type": "decision_made",
-        "content": {"decision": "Use cards", "rationale": "always in front"},
+fn item(name: &str, content: Value) -> Value {
+    json!({
+        "interaction_type": name,
+        "content": content,
         "entities": [{"name": "cards", "entity_type": "concept"},
                      {"name": "sessions", "entity_type": "concept"}],
         "relations": [{"from_entity": "cards", "to_entity": "sessions",
                        "relation_type": "related_to", "context": "injected"}],
-    });
+    })
+}
+
+fn params(session: Uuid, author: Option<&str>) -> serde_json::Value {
+    let mut body = item(
+        "decision_made",
+        json!({"decision": "Use cards", "rationale": "always in front"}),
+    );
+    body["session_id"] = json!(session);
     if let Some(author) = author {
         body["author"] = serde_json::Value::String(author.to_string());
     }
     body
+}
+
+#[tokio::test]
+async fn interaction_type_ignores_case_in_single_and_bulk_writes_and_dry_runs() {
+    let (service, _dir) = memory().await;
+    // Put the input spelling in the type-specific title field to verify
+    // both the stored type and how the handler read the content map.
+    let cases = [
+        ("qa", UpdateType::QuestionAnswered, "question"),
+        ("QA", UpdateType::QuestionAnswered, "question"),
+        ("Decision_Made", UpdateType::DecisionMade, "decision"),
+        ("PROBLEM_SOLVED", UpdateType::ProblemSolved, "problem"),
+        ("Code_Change", UpdateType::CodeChanged, "file"),
+        (
+            "Requirement_Added",
+            UpdateType::RequirementAdded,
+            "requirement",
+        ),
+        ("CONCEPT_DEFINED", UpdateType::ConceptDefined, "concept"),
+    ];
+    let items: Vec<_> = cases
+        .iter()
+        .map(|(name, _, key)| item(name, json!({(*key): name})))
+        .collect();
+    for bulk in [false, true] {
+        let sid = service.sessions.create(None, None).await.unwrap();
+        let calls = if bulk {
+            vec![json!({"updates": items})]
+        } else {
+            items.clone()
+        };
+        for dry_run in [true, false] {
+            for mut call in calls.clone() {
+                call["session_id"] = json!(sid);
+                call["dry_run"] = json!(dry_run);
+                let reply = handle(&service, call, None).await.unwrap();
+                assert!(!reply.failed, "{}", reply.text);
+            }
+            let session = service.sessions.get(sid).await.unwrap();
+            if dry_run {
+                assert!(session.records().is_empty());
+            } else {
+                assert_eq!(session.records().len(), cases.len());
+                for (record, (name, kind, _)) in session.records().iter().zip(&cases) {
+                    assert_eq!(record.update_type, *kind, "{name}");
+                    assert_eq!(record.content.title, *name, "{name}");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn invalid_interaction_types_keep_error_order_and_bulk_atomicity() {
+    let (service, _dir) = memory().await;
+    let sid = service.sessions.create(None, None).await.unwrap();
+    for name in ["not_a_type", "DecisionMade", "code_changed", " QA "] {
+        let mut single = params(sid, None);
+        single["interaction_type"] = json!(name);
+        for dry_run in [true, false] {
+            single["dry_run"] = json!(dry_run);
+            let err = handle(&service, single.clone(), None).await.unwrap_err();
+            assert_eq!(err.details.parameter.as_deref(), Some("interaction_type"));
+            assert_eq!(err.details.received, Some(json!(name)));
+        }
+        // An invalid type takes precedence over missing content.
+        single["content"] = Value::Null;
+        let err = handle(&service, single, None).await.unwrap_err();
+        assert_eq!(err.details.parameter.as_deref(), Some("interaction_type"));
+
+        let mut batch = json!({"session_id": sid, "dry_run": true, "updates": [
+            item("QA", json!({"question":"Why?"})),
+            item(name, json!({"title":"Invalid"})),
+        ]});
+        let err = handle(&service, batch.clone(), None).await.unwrap_err();
+        assert!(err.message.contains("updates[1]"), "{err:?}");
+        assert_eq!(err.details.received, Some(json!(name)));
+        batch["dry_run"] = json!(false);
+        let reply = handle(&service, batch, None).await.unwrap();
+        assert!(reply.failed);
+        let data = reply.data.unwrap();
+        assert_eq!(data["success_count"], 0);
+        assert_eq!(data["results"][0]["index"], 0);
+        assert!(
+            data["results"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("not written")
+        );
+        assert_eq!(data["results"][1]["index"], 1);
+        assert_eq!(
+            data["results"][1]["error"],
+            format!("Unknown interaction type: {name}")
+        );
+    }
+    let session = service.sessions.get(sid).await.unwrap();
+    assert!(session.records().is_empty());
 }
 
 /// The author is the caller's own name, else the MCP client's.
@@ -108,22 +214,20 @@ fn a_code_change_keeps_every_file_it_names() {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect::<std::collections::HashMap<_, _>>()
     };
-    let (_, both) = content::build(
-        "code_change",
+    let both = content::build(
+        UpdateType::CodeChanged,
         &content(&[
             ("file_path", "src/a.rs"),
             ("file", "src/b.rs"),
             ("changes", "x"),
         ]),
-    )
-    .unwrap();
+    );
     assert_eq!(both.title, "src/a.rs");
     assert_eq!(both.details, ["file: src/b.rs"]);
-    let (_, one) = content::build(
-        "code_change",
+    let one = content::build(
+        UpdateType::CodeChanged,
         &content(&[("file", "src/b.rs"), ("changes", "x")]),
-    )
-    .unwrap();
+    );
     assert_eq!(one.title, "src/b.rs");
     assert!(one.details.is_empty());
 }

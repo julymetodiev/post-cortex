@@ -8,8 +8,7 @@ use post_cortex_core::core::context_update::{RelationType, UpdateType};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The interaction types, as accepted by both the single-update path
-/// (`check::interaction_type`) and the bulk one (`content::build`).
+/// The names `check::interaction_type` accepts for single and bulk writes.
 fn interaction_types() -> Vec<&'static str> {
     crate::tools::wire::list::<UpdateType>()
 }

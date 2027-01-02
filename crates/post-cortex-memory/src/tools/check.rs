@@ -5,6 +5,7 @@
 //! limits), and the recovery suggestions of a failed argument, chosen by
 //! the argument and the kind of problem.
 
+use post_cortex_core::core::context_update::UpdateType;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -26,16 +27,6 @@ pub enum Problem {
     /// The session it names does not exist.
     NotFound,
 }
-
-/// Valid interaction type values accepted by the write tool.
-pub const VALID_INTERACTION_TYPES: &[&str] = &[
-    "qa",
-    "decision_made",
-    "problem_solved",
-    "code_change",
-    "requirement_added",
-    "concept_defined",
-];
 
 const UUID_SHAPE: &str =
     "UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (36 chars with hyphens)";
@@ -121,19 +112,28 @@ fn one_of(field: &str, what: &str, value: &str, valid: &[&str], hint: &str) -> R
     .hint(hint))
 }
 
-/// The interaction type of a single write.
-pub fn interaction_type(value: &str) -> Result<(), Failure> {
-    if VALID_INTERACTION_TYPES.contains(&value.to_lowercase().as_str()) {
-        return Ok(());
-    }
-    Err(invalid(
+/// MCP writes accept only the published names, in any ASCII case.
+/// `wire::lookup` also accepts stored names and ignores underscores.
+pub fn interaction_type(value: &str) -> Option<UpdateType> {
+    UpdateType::ALL
+        .iter()
+        .copied()
+        .find(|kind| kind.as_str().eq_ignore_ascii_case(value))
+}
+
+/// A single write reports the invalid field before checking its content.
+pub fn invalid_interaction_type(value: &str) -> Failure {
+    invalid(
         format!("Invalid interaction_type: '{value}': Invalid type"),
         "interaction_type",
         Problem::NotOneOf,
         Some(value.into()),
     )
-    .expected(format!("one of: {}", VALID_INTERACTION_TYPES.join(", ")))
-    .hint("Use exact lowercase term with underscores. Valid types: qa, decision_made, problem_solved, code_change, requirement_added, concept_defined"))
+    .expected(format!(
+        "one of: {}",
+        crate::tools::wire::names::<UpdateType>()
+    ))
+    .hint("Use a published interaction type, keeping the underscores.")
 }
 
 /// The scope of a search.
@@ -222,9 +222,9 @@ pub fn suggestions(field: &str, problem: Problem, received: Option<&Value>) -> V
     if field == "interaction_type" {
         out.push(format!(
             "Valid interaction_type values are: {}",
-            VALID_INTERACTION_TYPES.join(", ")
+            crate::tools::wire::names::<UpdateType>()
         ));
-        out.push("Use lowercase with underscores, not CamelCase or spaces".to_string());
+        out.push("Keep the underscores. Letter case is ignored.".to_string());
         out.push("Examples: ✅ 'decision_made' ❌ 'DecisionMade' ❌ 'made decision'".to_string());
     }
     if field == "content" && problem == Problem::Missing {
