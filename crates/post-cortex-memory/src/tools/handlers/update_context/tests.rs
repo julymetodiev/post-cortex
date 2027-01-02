@@ -203,6 +203,122 @@ async fn dry_run_validates_like_a_write_and_stores_nothing() {
     assert!(session.records().is_empty(), "a dry run stores nothing");
 }
 
+#[test]
+fn content_slots_prefer_type_keys_and_keep_other_details() {
+    for (kind, title, description) in [
+        (UpdateType::QuestionAnswered, "question", "answer"),
+        (UpdateType::DecisionMade, "decision", "rationale"),
+        (UpdateType::CodeChanged, "file_path", "changes"),
+        (UpdateType::ProblemSolved, "problem", "solution"),
+        (UpdateType::RequirementAdded, "requirement", "description"),
+        (UpdateType::ConceptDefined, "concept", "definition"),
+    ] {
+        let mut fields = HashMap::from([
+            ("title".into(), "fallback title".into()),
+            ("description".into(), "fallback description".into()),
+            ("note".into(), "extra".into()),
+        ]);
+        if kind == UpdateType::RequirementAdded {
+            fields.insert("priority".into(), "high".into());
+        }
+        let fallback = content::build(kind, &fields);
+        assert_eq!(fallback.title, "fallback title");
+        assert_eq!(fallback.description, "fallback description");
+        fields.insert(title.into(), "  chosen title ".into());
+        fields.insert(description.into(), "chosen description".into());
+        let result = content::build(kind, &fields);
+        assert_eq!(result.title, "  chosen title ");
+        assert_eq!(result.description, "chosen description");
+        assert_eq!(result.details, ["note: extra"]);
+    }
+}
+
+#[test]
+fn code_change_skips_blank_aliases_and_excludes_all_description_keys() {
+    let mut fields = HashMap::from([
+        ("file_path".into(), " ".into()),
+        ("file".into(), "src/a.rs".into()),
+        ("description".into(), "fallback".into()),
+    ]);
+    let keys = ["changes", "diff", "change_type", "change"];
+    for key in keys {
+        fields.insert(key.into(), key.into());
+    }
+    for key in keys {
+        let result = content::build(UpdateType::CodeChanged, &fields);
+        assert_eq!(result.title, "src/a.rs");
+        assert_eq!(result.description, key);
+        assert_eq!(result.details, ["file_path:  "]);
+        fields.insert(key.into(), "  ".into());
+    }
+    fields.remove("file");
+    let result = content::build(UpdateType::CodeChanged, &fields);
+    assert_eq!(result.title, "fallback");
+    assert_eq!(result.description, "fallback");
+}
+
+#[tokio::test]
+async fn published_examples_validate_singly_and_together_without_storing() {
+    let catalog = crate::tools::catalog::ToolCatalog::build().unwrap();
+    let tool = catalog
+        .tools()
+        .iter()
+        .find(|t| t.name == "update_conversation_context")
+        .unwrap();
+    let (service, _dir) = memory().await;
+    let sid = service.sessions.create(None, None).await.unwrap();
+    let mut items = Vec::new();
+    for mut example in tool.input_schema["examples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .cloned()
+    {
+        example["session_id"] = json!(sid);
+        let reply = handle(&service, example.clone(), None).await.unwrap();
+        assert_eq!(reply.data.unwrap()["stored"], false);
+        let item = example.as_object_mut().unwrap();
+        item.remove("session_id");
+        item.remove("dry_run");
+        items.push(example);
+    }
+    let mut batch = json!({"session_id": sid, "dry_run": true, "updates": items});
+    let reply = handle(&service, batch.clone(), None).await.unwrap();
+    let data = reply.data.unwrap();
+    assert_eq!(data["records"], 6);
+    assert_eq!(data["stored"], false);
+    assert!(
+        service
+            .sessions
+            .get(sid)
+            .await
+            .unwrap()
+            .records()
+            .is_empty()
+    );
+
+    let mut bad = items
+        .iter()
+        .find(|i| i["interaction_type"] == "decision_made")
+        .unwrap()
+        .clone();
+    bad["content"] = json!({"question":"Q", "answer":"A"});
+    batch["updates"] = json!([items[0], bad]);
+    bad["session_id"] = json!(sid);
+    bad["dry_run"] = json!(true);
+    let err = handle(&service, bad, None).await.unwrap_err();
+    assert!(
+        err.message.contains("title and description are both empty"),
+        "{err:?}"
+    );
+    let err = handle(&service, batch.clone(), None).await.unwrap_err();
+    assert!(err.message.contains("updates[1]"), "{err:?}");
+    batch["dry_run"] = json!(false);
+    assert!(handle(&service, batch, None).await.unwrap().failed);
+    let session = service.sessions.get(sid).await.unwrap();
+    assert!(session.records().is_empty());
+}
+
 /// A code change's title is its `file_path`, else its `file`; when it
 /// gives both, the other stays in the details, so the file view reads
 /// every path it names (board task b22dfd96).

@@ -54,6 +54,35 @@ fn write_tool(catalog: &ToolCatalog) -> &ToolSpec {
         .unwrap_or_else(|| panic!("no update_conversation_context in the catalog"))
 }
 
+#[test]
+fn write_examples_cover_each_published_type_once() {
+    let catalog = ToolCatalog::build().unwrap();
+    let schema = &write_tool(&catalog).input_schema;
+    let examples = schema["examples"].as_array().unwrap();
+    let names = schema["properties"]["interaction_type"]["enum"]
+        .as_array()
+        .unwrap();
+    assert_eq!(examples.len(), names.len());
+    for (example, name) in examples.iter().zip(names) {
+        let req: UpdateConversationContextRequest =
+            serde_json::from_value(example.clone()).unwrap();
+        assert_eq!(&example["interaction_type"], name);
+        assert!(req.updates.is_none());
+        assert!(uuid::Uuid::try_parse(&req.session_id).is_ok());
+        assert_eq!(req.dry_run, Some(true));
+        assert_eq!(req.entities.len(), 2);
+        assert_ne!(req.entities[0].name, req.entities[1].name);
+        assert_eq!(req.relations.len(), 1);
+        assert!(!req.relations[0].context.trim().is_empty());
+    }
+    assert!(schema["properties"]["content"].get("examples").is_none());
+    assert!(
+        schema["$defs"]["ContextUpdateItem"]
+            .get("examples")
+            .is_none()
+    );
+}
+
 fn wire_names<T: crate::tools::wire::WireName>() -> Value {
     Value::Array(
         T::all()

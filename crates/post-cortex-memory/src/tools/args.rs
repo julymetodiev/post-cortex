@@ -28,6 +28,6 @@ pub use search::SemanticSearchRequest;
 pub use session::SessionRequest;
 pub use summary::GetStructuredSummaryRequest;
 pub use update_context::{
-    ContextUpdateItem, EntityItem, RelationItem, UpdateConversationContextRequest,
+    ContextUpdateItem, EntityItem, RelationItem, UpdateConversationContextRequest, content_keys,
 };
 pub use workspace::ManageWorkspaceRequest;

@@ -1053,6 +1053,158 @@
           }
         },
         "description": "Request payload for the `update_conversation_context` tool. Either a bulk\nwrite (`updates`, each item carrying its own four fields) or a single one\n(`interaction_type`, `content`, `entities`, `relations`).",
+        "examples": [
+          {
+            "content": {
+              "answer": "In memory",
+              "question": "Where are summaries cached?"
+            },
+            "dry_run": true,
+            "entities": [
+              {
+                "name": "Summary service"
+              },
+              {
+                "name": "Summary cache"
+              }
+            ],
+            "interaction_type": "qa",
+            "relations": [
+              {
+                "context": "The service reads cached summaries",
+                "from_entity": "Summary service",
+                "relation_type": "depends_on",
+                "to_entity": "Summary cache"
+              }
+            ],
+            "session_id": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "content": {
+              "problem": "Stale summaries",
+              "solution": "Evict the entry on write"
+            },
+            "dry_run": true,
+            "entities": [
+              {
+                "name": "Summary service"
+              },
+              {
+                "name": "Summary cache"
+              }
+            ],
+            "interaction_type": "problem_solved",
+            "relations": [
+              {
+                "context": "The service reads cached summaries",
+                "from_entity": "Summary service",
+                "relation_type": "depends_on",
+                "to_entity": "Summary cache"
+              }
+            ],
+            "session_id": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "content": {
+              "changes": "Expire summaries after one minute",
+              "file_path": "src/cache.rs"
+            },
+            "dry_run": true,
+            "entities": [
+              {
+                "name": "Summary service"
+              },
+              {
+                "name": "Summary cache"
+              }
+            ],
+            "interaction_type": "code_change",
+            "relations": [
+              {
+                "context": "The service reads cached summaries",
+                "from_entity": "Summary service",
+                "relation_type": "depends_on",
+                "to_entity": "Summary cache"
+              }
+            ],
+            "session_id": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "content": {
+              "decision": "Cache summaries",
+              "rationale": "Avoid repeated reads"
+            },
+            "dry_run": true,
+            "entities": [
+              {
+                "name": "Summary service"
+              },
+              {
+                "name": "Summary cache"
+              }
+            ],
+            "interaction_type": "decision_made",
+            "relations": [
+              {
+                "context": "The service reads cached summaries",
+                "from_entity": "Summary service",
+                "relation_type": "depends_on",
+                "to_entity": "Summary cache"
+              }
+            ],
+            "session_id": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "content": {
+              "concept": "Summary cache",
+              "definition": "Stores summaries by session ID"
+            },
+            "dry_run": true,
+            "entities": [
+              {
+                "name": "Summary service"
+              },
+              {
+                "name": "Summary cache"
+              }
+            ],
+            "interaction_type": "concept_defined",
+            "relations": [
+              {
+                "context": "The service reads cached summaries",
+                "from_entity": "Summary service",
+                "relation_type": "depends_on",
+                "to_entity": "Summary cache"
+              }
+            ],
+            "session_id": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "content": {
+              "description": "Keep at most 100 summaries",
+              "requirement": "Limit cache size"
+            },
+            "dry_run": true,
+            "entities": [
+              {
+                "name": "Summary service"
+              },
+              {
+                "name": "Summary cache"
+              }
+            ],
+            "interaction_type": "requirement_added",
+            "relations": [
+              {
+                "context": "The service reads cached summaries",
+                "from_entity": "Summary service",
+                "relation_type": "depends_on",
+                "to_entity": "Summary cache"
+              }
+            ],
+            "session_id": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
         "properties": {
           "author": {
             "description": "Who writes it: your agent name, the user, a teammate (optional). Default: the connection's X-PCX-Author header, else the MCP client's name unless that only names an SDK. Shown in results and usable as a search filter.",
